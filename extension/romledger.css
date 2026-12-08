@@ -90,6 +90,7 @@
 }
 
 .romledger-panel {
+  box-sizing: border-box;
   position: fixed;
   right: var(--rl-space-4);
   bottom: var(--rl-space-4);
