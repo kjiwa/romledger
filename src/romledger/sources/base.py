@@ -6,7 +6,7 @@ from typing import Protocol
 import httpx
 
 from romledger import http
-from romledger.sources.errors import FetchError, SourceRefused
+from romledger.sources.errors import FetchError, GameRefused, SourceRefused
 
 CHUNK = 1 << 16
 PARTIAL = ".part"
@@ -63,8 +63,12 @@ class Site:
 
 
 def _status_error(url: str, status: int) -> FetchError:
-    kind = SourceRefused if status == httpx.codes.TOO_MANY_REQUESTS else FetchError
-    return kind(f"{url}: HTTP {status}")
+    message = f"{url}: HTTP {status}"
+    if status == httpx.codes.TOO_MANY_REQUESTS:
+        return SourceRefused(message)
+    if status == httpx.codes.FORBIDDEN or status >= 500:
+        return GameRefused(message)
+    return FetchError(message)
 
 
 def fetch_to(

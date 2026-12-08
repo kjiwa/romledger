@@ -90,7 +90,11 @@ class Watcher:
             self.poll()
 
     def _report_unreadable(self, errors: list[OSError]) -> None:
-        messages = {igir.skip_message(error) for error in errors}
+        messages = {
+            f"cannot read {error.filename}: {error.strerror}"
+            for error in errors
+            if not isinstance(error, FileNotFoundError)
+        }
         for message in sorted(messages - self._unreadable):
             self._warn(message)
         self._unreadable = messages

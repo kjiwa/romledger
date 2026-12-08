@@ -406,3 +406,37 @@ def test_a_download_already_in_an_inbox_is_not_fetched_again(
     assert network.requests == []
     assert waiting.read_bytes() == b"earlier"
     assert f"skipped Alpha (USA): {waiting} is waiting to be imported" in capsys.readouterr().out
+
+
+NUMBERED = [f"Game {number} (USA)" for number in range(1, 7)]
+
+
+def seed_numbered(data_dir: Path) -> FakeSource:
+    with state.State(data_dir / "state.db") as database:
+        items = [state.Item(game, "missing", None) for game in NUMBERED]
+        database.replace_platform("nes", items, [], "v", "t")
+    return FakeSource("consoleroms", {game: found(game) for game in NUMBERED})
+
+
+def test_three_refused_files_in_a_row_drop_the_source(
+    inbox: Path, data_dir: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    source = seed_numbered(data_dir)
+    result = run(inbox, data_dir, [source], Network(["Game"], 403))
+    assert source.asked == NUMBERED[:3]
+    assert [game for game, _ in result.failed] == NUMBERED[:3]
+    assert "skipping consoleroms: 3 requests in a row were refused" in capsys.readouterr().err
+
+
+def test_a_success_resets_the_refusal_count(inbox: Path, data_dir: Path) -> None:
+    source = seed_numbered(data_dir)
+    refused = ["Game 1", "Game 2", "Game 4", "Game 5"]
+    result = run(inbox, data_dir, [source], Network(refused, 500))
+    assert source.asked == NUMBERED
+    assert result.fetched == ["Game 3 (USA)", "Game 6 (USA)"]
+
+
+def test_missing_files_do_not_count_as_refusals(inbox: Path, data_dir: Path) -> None:
+    source = seed_numbered(data_dir)
+    run(inbox, data_dir, [source], Network(["Game"], 404))
+    assert source.asked == NUMBERED

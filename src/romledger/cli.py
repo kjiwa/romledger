@@ -218,8 +218,6 @@ def update_dat(context: Context, slug: str, dat: str, client: httpx.Client) -> b
 def scan_platforms(args: argparse.Namespace) -> int:
     context = load_context(args.config)
     slugs = scan.ensure_dats(context.config, selected(context, args.platforms), context.data_dir)
-    for error in igir.unreadable(context.config.library.inboxes):
-        term.warning(igir.skip_message(error))
     scan.scan_platforms(
         context.config,
         slugs,
@@ -275,7 +273,7 @@ def fetch_games(args: argparse.Namespace) -> int:
         print("nothing to fetch: no platform with games has a source; name a platform to try it")
         return 0
     failed = fetched = waiting = 0
-    dropped: set[str] = set()
+    health = fetch.SourceHealth()
     with http.client(context.config.network.proxy) as client:
         throttle = http.Throttle()
         for slug in slugs:
@@ -293,7 +291,7 @@ def fetch_games(args: argparse.Namespace) -> int:
                 client,
                 throttle,
                 args.source,
-                dropped=dropped,
+                health=health,
             )
             failed += len(result.failed)
             fetched += len(result.fetched)

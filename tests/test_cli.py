@@ -18,7 +18,6 @@ from romledger import (
     extension,
     fetch,
     http,
-    igir,
     importer,
     registry,
     scan,
@@ -27,7 +26,13 @@ from romledger import (
     watch,
 )
 from romledger.sources.base import Candidate
-from romledger.sources.errors import SourceBlocked, SourceChanged, SourceRefused
+from romledger.sources.errors import (
+    GameRefused,
+    ListingFailed,
+    SourceBlocked,
+    SourceChanged,
+    SourceRefused,
+)
 
 
 @pytest.fixture(autouse=True)
@@ -1150,16 +1155,36 @@ def test_fetch_imports_a_download_that_was_already_waiting(
 
 
 @pytest.mark.parametrize(
-    "error", [SourceRefused("u: HTTP 429"), SourceChanged("u", "no game rows found")]
+    ("error", "asked_about"),
+    [
+        (SourceRefused("u: HTTP 429"), ["atari7800"]),
+        (ListingFailed("u: HTTP 404"), ["atari7800", "snes", "gb"]),
+        (SourceChanged("u", "no game rows found"), ["atari7800", "snes", "gb"]),
+    ],
 )
-def test_fetch_does_not_ask_a_dropped_source_about_another_platform(
-    tmp_path: Path, data_dir: Path, monkeypatch: pytest.MonkeyPatch, error: Exception
+def test_fetch_drops_only_a_site_wide_refusal_for_every_platform(
+    tmp_path: Path,
+    data_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    error: Exception,
+    asked_about: list[str],
 ) -> None:
     for slug in ("atari7800", "snes", "gb"):
         seed(data_dir, slug, [state.Item(f"{slug} game", "missing", None)])
     asked = stub_source(monkeypatch, error)
     assert run(make_config(tmp_path), "fetch", "atari7800", "snes", "gb") == 1
-    assert asked == ["atari7800 game"]
+    assert asked == [f"{slug} game" for slug in asked_about]
+
+
+def test_fetch_counts_refused_games_across_platforms(
+    tmp_path: Path, data_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for slug in ("atari7800", "snes", "gb"):
+        games = [state.Item(f"{slug} {number}", "missing", None) for number in (1, 2)]
+        seed(data_dir, slug, games)
+    asked = stub_source(monkeypatch, GameRefused("u: HTTP 403"))
+    assert run(make_config(tmp_path), "fetch", "atari7800", "snes", "gb") == 1
+    assert asked == ["atari7800 1", "atari7800 2", "snes 1"]
 
 
 def test_fetch_asks_again_after_a_robots_rule_for_one_platform(
@@ -1170,14 +1195,3 @@ def test_fetch_asks_again_after_a_robots_rule_for_one_platform(
     asked = stub_source(monkeypatch, SourceBlocked("u", "robots"))
     assert run(make_config(tmp_path), "fetch", "atari7800", "snes") == 0
     assert asked == ["atari7800 game", "snes game"]
-
-
-def test_scan_warns_about_an_unreadable_inbox_folder(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    denied = PermissionError(13, "Permission denied", "/in/locked")
-    monkeypatch.setattr(igir, "unreadable", lambda inboxes: [denied])
-    monkeypatch.setattr(scan, "ensure_dats", lambda cfg, slugs, data: slugs)
-    monkeypatch.setattr(scan, "scan_platforms", lambda cfg, slugs, data, progress: None)
-    assert run(make_config(tmp_path), "scan") == 0
-    assert "warning: skipping /in/locked: Permission denied" in capsys.readouterr().err

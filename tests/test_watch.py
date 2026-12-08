@@ -221,4 +221,22 @@ def test_an_unreadable_folder_is_warned_once_and_the_rest_imports(
     assert harness.settle() is True
     harness.settle()
     assert len(harness.imports) == 1
-    assert harness.warnings == [f"skipping {harness.inbox / 'locked'}: Permission denied"]
+    assert harness.warnings == [f"cannot read {harness.inbox / 'locked'}: Permission denied"]
+
+
+def test_a_folder_that_vanishes_during_a_check_is_not_warned(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    harness = Harness(tmp_path)
+    harness.put("a.nes")
+    (harness.inbox / "gone").mkdir()
+    real = os.scandir
+
+    def scandir(path: str) -> object:
+        if str(path).endswith("gone"):
+            raise FileNotFoundError(2, "No such file or directory", str(path))
+        return real(path)
+
+    monkeypatch.setattr(os, "scandir", scandir)
+    assert harness.settle() is True
+    assert harness.warnings == []

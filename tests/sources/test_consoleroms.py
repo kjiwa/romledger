@@ -6,7 +6,14 @@ import pytest
 from conftest import FakeThrottle
 from romledger import http
 from romledger.sources import consoleroms
-from romledger.sources.errors import FetchError, SourceBlocked, SourceChanged, SourceRefused
+from romledger.sources.errors import (
+    FetchError,
+    GameRefused,
+    ListingFailed,
+    SourceBlocked,
+    SourceChanged,
+    SourceRefused,
+)
 
 LISTING_URL = "https://www.consoleroms.com/roms/atari-7800"
 DOWNLOAD_URL = "https://www.consoleroms.com/roms/atari-7800/pole-position-2/download"
@@ -244,32 +251,36 @@ def test_live_listing_and_download_page() -> None:
     assert candidate.filename == "Pole Position 2 (USA).zip"
 
 
-@pytest.mark.parametrize("status", [403, 404, 429, 503])
-def test_a_failed_listing_page_refuses_the_source(
-    site: Site, throttle: http.Throttle, status: int
+@pytest.mark.parametrize(
+    ("status", "kind"),
+    [(403, ListingFailed), (404, ListingFailed), (429, SourceRefused), (503, ListingFailed)],
+)
+def test_a_failed_listing_page_drops_the_source(
+    site: Site, throttle: http.Throttle, status: int, kind: type[Exception]
 ) -> None:
     site.pages["/roms/atari-7800/page/2"] = httpx.Response(status)
-    with pytest.raises(SourceRefused, match=f"page/2: HTTP {status}"):
+    with pytest.raises(kind, match=f"page/2: HTTP {status}"):
         site.source(throttle).find("Joust (USA)")
 
 
-def test_an_unreachable_listing_refuses_the_source(throttle: http.Throttle) -> None:
+def test_an_unreachable_listing_drops_the_source(throttle: http.Throttle) -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         raise httpx.ConnectError("boom")
 
     client = httpx.Client(transport=httpx.MockTransport(handler))
     source = consoleroms.ConsoleromsSource("atari-7800", client, throttle)
-    with pytest.raises(SourceRefused, match="boom"):
+    with pytest.raises(ListingFailed, match="boom"):
         source.find("Joust (USA)")
 
 
 @pytest.mark.parametrize(
-    ("status", "refused"), [(403, False), (404, False), (429, True), (500, False)]
+    ("status", "kind"),
+    [(403, GameRefused), (404, FetchError), (429, SourceRefused), (500, GameRefused)],
 )
-def test_only_a_refusal_on_a_game_page_refuses_the_source(
-    site: Site, throttle: http.Throttle, status: int, refused: bool
+def test_a_game_page_error_says_how_far_it_reaches(
+    site: Site, throttle: http.Throttle, status: int, kind: type[Exception]
 ) -> None:
     site.pages["/roms/atari-7800/pole-position-2/download"] = httpx.Response(status)
     with pytest.raises(FetchError, match=f"HTTP {status}") as error:
         site.source(throttle).find("Pole Position 2 (USA)")
-    assert isinstance(error.value, SourceRefused) is refused
+    assert type(error.value) is kind

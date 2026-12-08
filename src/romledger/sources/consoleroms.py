@@ -9,7 +9,12 @@ import httpx
 from romledger import http, term
 from romledger.sources import SOURCES
 from romledger.sources.base import Candidate, Site
-from romledger.sources.errors import FetchError, SourceChanged, SourceRefused
+from romledger.sources.errors import (
+    FetchError,
+    ListingFailed,
+    SourceChanged,
+    SourceRefused,
+)
 from romledger.titles import normalize
 
 NAME = "consoleroms"
@@ -133,8 +138,10 @@ class ConsoleromsSource:
         url = f"{BASE_URL}/roms/{self._code}{suffix}"
         try:
             html = self._site.get(url).text
+        except SourceRefused:
+            raise
         except FetchError as error:
-            raise SourceRefused(str(error)) from error
+            raise ListingFailed(str(error)) from error
         except httpx.HTTPError as error:
-            raise SourceRefused(f"{url}: {error or type(error).__name__}") from error
+            raise ListingFailed(f"{url}: {str(error) or type(error).__name__}") from error
         return parse_listing(html, self._code, url)

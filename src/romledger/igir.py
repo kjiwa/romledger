@@ -1,5 +1,4 @@
 import csv
-import os
 import shutil
 import subprocess
 import tempfile
@@ -47,34 +46,6 @@ def command() -> list[str]:
 
 def inbox_excludes(inboxes: Sequence[Path]) -> tuple[str, ...]:
     return tuple(f"{inbox}/{name}/**" for inbox in inboxes for name in SET_ASIDE)
-
-
-def unreadable(inboxes: Sequence[Path]) -> list[OSError]:
-    return [error for inbox in inboxes for error in _walk(inbox)[1]]
-
-
-def _walk(directory: Path) -> tuple[list[str], list[OSError]]:
-    errors: list[OSError] = []
-    folders = [folder for folder, _, _ in os.walk(directory, onerror=errors.append)]
-    return folders, [error for error in errors if not isinstance(error, FileNotFoundError)]
-
-
-# igir fails when an exclude glob reaches a folder it cannot list, so `**` is then spelled out.
-def _junk_patterns(directory: Path) -> list[str]:
-    folders, errors = _walk(directory)
-    if not errors:
-        return [f"{directory}/{junk}" for junk in JUNK_EXCLUDES]
-    denied = {error.filename for error in errors}
-    return [
-        f"{folder}/{junk.removeprefix('**/')}"
-        for folder in folders
-        if folder not in denied
-        for junk in JUNK_EXCLUDES
-    ]
-
-
-def skip_message(error: OSError) -> str:
-    return f"skipping {error.filename}: {error.strerror}"
 
 
 def report(
@@ -126,7 +97,7 @@ def _argv(
         argv += ["--dat", str(dat)]
     for directory in inputs:
         argv += ["--input", str(directory)]
-    patterns = [pattern for directory in inputs for pattern in _junk_patterns(directory)]
+    patterns = [f"{directory}/{junk}" for directory in inputs for junk in JUNK_EXCLUDES]
     for pattern in (*patterns, *excludes):
         argv += ["--input-exclude", pattern]
     return [*argv, "--cache-path", str(cache_path)]

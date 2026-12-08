@@ -62,8 +62,6 @@ def _import(
     hook: RunHook,
 ) -> ImportResult:
     inboxes = config.library.inboxes
-    for error in igir.unreadable(inboxes):
-        term.warning(igir.skip_message(error))
     excludes = igir.inbox_excludes(inboxes)
     cache = scan.cache_path(data_dir)
     before = igir_report(subsets, inboxes, cache, excludes)

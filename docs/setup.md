@@ -184,8 +184,7 @@ wanted](#what-counts-as-wanted)).
 
 Files under `<inbox>/unmatched/`, `<inbox>/unwanted/`, `<inbox>/duplicates/` and
 `<inbox>/extracted/` are ignored, as are AppleDouble (`._*`), `.DS_Store`, and partial downloads
-(`*.part`, `*.crdownload`, `*.download`). An inbox folder that cannot be read is skipped with a
-warning, here and in `import`.
+(`*.part`, `*.crdownload`, `*.download`).
 
 ## status
 
@@ -235,7 +234,7 @@ robots.txt disallows it. Every platform you name must have been scanned before a
 
 Run `scan` first. Requests are spaced politely: ConsoleRoms at least 1 second apart (more if its
 robots.txt asks). A source whose robots.txt disallows a URL is
-skipped for the run. Exit status is 0, 1 if any game failed or a site's layout changed (or an
+skipped for that platform. Exit status is 0, 1 if any game failed or a site's layout changed (or an
 `after_import` hook failed), or 2 for errors.
 
 ## import
@@ -275,7 +274,8 @@ Keeps running and imports on its own. Every 5 seconds it checks all inboxes, ski
 modification time over the last two checks, it runs an import and prints its output, as `import`
 does. If the import fails or leaves files behind, those files are not retried; add or change a
 file to try again. It reads the config file on every check, so edits and a remounted library take
-effect without a restart. Stop it with Ctrl-C. It cannot be combined with `--dry-run`.
+effect without a restart. It warns about an inbox folder it cannot read. Stop it with Ctrl-C. It
+cannot be combined with `--dry-run`.
 
 ## extension
 

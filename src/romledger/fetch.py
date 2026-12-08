@@ -1,3 +1,4 @@
+from collections import Counter
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -8,10 +9,18 @@ from romledger import http, igir, scan, term
 from romledger.config import Config, ConfigError, Platform
 from romledger.sources import SOURCES, consoleroms
 from romledger.sources.base import Source, fetch_to
-from romledger.sources.errors import FetchError, SourceBlocked, SourceChanged, SourceRefused
+from romledger.sources.errors import (
+    FetchError,
+    GameRefused,
+    ListingFailed,
+    SourceBlocked,
+    SourceChanged,
+    SourceRefused,
+)
 
 SourcesFactory = Callable[[Platform, Sequence[str]], list[Source]]
 REJECTED_DIRS = (igir.UNMATCHED_DIR, igir.UNWANTED_DIR, igir.DUPLICATES_DIR)
+REFUSAL_LIMIT = 3
 
 
 @dataclass
@@ -22,6 +31,13 @@ class FetchResult:
     blocked: list[str] = field(default_factory=list)
     skipped: list[str] = field(default_factory=list)
     waiting: list[str] = field(default_factory=list)
+
+
+# What one command has learned about its sources, kept from one platform to the next.
+@dataclass
+class SourceHealth:
+    dropped: set[str] = field(default_factory=set)
+    refusals: Counter[str] = field(default_factory=Counter)
 
 
 class _SetAside(Exception):
@@ -84,15 +100,17 @@ def fetch_platform(
     client: httpx.Client,
     throttle: http.Throttle,
     only: str | None = None,
-    dropped: set[str] | None = None,
+    health: SourceHealth | None = None,
 ) -> FetchResult:
-    dropped = set() if dropped is None else dropped
+    health = health or SourceHealth()
     games = scan.missing_games(data_dir, slug)
     names = [
-        name for name in select_sources(slug, config.platforms[slug], only) if name not in dropped
+        name
+        for name in select_sources(slug, config.platforms[slug], only)
+        if name not in health.dropped
     ]
     sources = sources_factory(config.platforms[slug], names)
-    run = _Run(config.library.inboxes, sources, dry_run, dropped)
+    run = _Run(config.library.inboxes, sources, dry_run, health)
     for game in games:
         if not run.sources or (limit is not None and len(run.result.fetched) >= limit):
             break
@@ -108,10 +126,10 @@ def fetch_platform(
 
 class _Run:
     def __init__(
-        self, inboxes: Sequence[Path], sources: list[Source], dry_run: bool, dropped: set[str]
+        self, inboxes: Sequence[Path], sources: list[Source], dry_run: bool, health: SourceHealth
     ) -> None:
         self.result = FetchResult()
-        self._dropped = dropped
+        self._health = health
         self._inboxes = inboxes
         self.sources = sources
         self._dry_run = dry_run
@@ -128,9 +146,15 @@ class _Run:
                 self._drop(source, error)
                 self.result.blocked.append(str(error))
                 blocked = True
-            except (SourceChanged, SourceRefused) as error:
+            except (SourceChanged, ListingFailed) as error:
                 self._drop(source, error)
-                self._dropped.add(source.name)
+                failure = str(error)
+            except SourceRefused as error:
+                self._drop(source, error)
+                self._health.dropped.add(source.name)
+                failure = str(error)
+            except GameRefused as error:
+                self._count_refusal(source, error)
                 failure = str(error)
             except _SetAside as error:
                 set_aside = error.path
@@ -164,6 +188,7 @@ class _Run:
         else:
             fetch_to(self._inboxes[0], candidate, client, throttle)
             term.say(f"fetched {game} ({source.name})")
+        self._health.refusals.pop(source.name, None)
         self.result.fetched.append(game)
         return True
 
@@ -181,6 +206,12 @@ class _Run:
                 if (inbox / directory / filename).exists():
                     raise _SetAside(inbox / directory / filename)
 
-    def _drop(self, source: Source, error: Exception) -> None:
+    def _count_refusal(self, source: Source, error: Exception) -> None:
+        self._health.refusals[source.name] += 1
+        if self._health.refusals[source.name] >= REFUSAL_LIMIT:
+            self._drop(source, f"{REFUSAL_LIMIT} requests in a row were refused, last {error}")
+            self._health.dropped.add(source.name)
+
+    def _drop(self, source: Source, error: Exception | str) -> None:
         term.warning(f"skipping {source.name}: {error}")
         self.sources.remove(source)
