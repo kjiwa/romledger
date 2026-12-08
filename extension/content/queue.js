@@ -44,20 +44,29 @@ const missingQueue = (() => {
   }
 
   async function findDownload(site, url, since, queue) {
+    const find = () => page.ask({ type: "download-find", url, since });
     for (let tries = 0; tries < FIND_TRIES && !queue.stopped; tries += 1) {
-      const reply = await page.ask({ type: "download-find", url, since });
+      const reply = await find();
       if (!reply.ok || reply.id !== null) {
         return reply;
       }
       await sleep(FIND_MS);
     }
-    return queue.stopped ? STOPPED : { ok: false, error: `${site.label} did not start the download.` };
+    if (!queue.stopped) {
+      return { ok: false, error: `${site.label} did not start the download.` };
+    }
+    const late = await find();
+    return late.ok && late.id !== null ? late : STOPPED;
   }
 
   async function startFrom(site, url, queue) {
     const expected = await page.ask({ type: "download-expect" });
     if (!expected.armed) {
       return { ok: false, error: expected.error || romledger.DOWNLOADS_OFF };
+    }
+    if (queue.stopped) {
+      await page.ask({ type: "download-unexpect" });
+      return STOPPED;
     }
     const since = new Date().toISOString();
     const frame = document.createElement("iframe");
@@ -78,6 +87,9 @@ const missingQueue = (() => {
   async function startDownload(site, entry, queue, controls) {
     while (!queue.stopped) {
       const url = await downloadUrlFor(site, entry.url);
+      if (queue.stopped) {
+        break;
+      }
       if (url) {
         return startFrom(site, url, queue);
       }

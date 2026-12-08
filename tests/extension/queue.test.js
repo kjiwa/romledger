@@ -120,3 +120,39 @@ test("a browser error code is shown as a sentence", async () => {
   await state.buttons["Download 2 missing"].click();
   assert.deepEqual(state.rows, [["First", "", "The network connection failed."]]);
 });
+
+test("closing the box while the game page loads starts no download", async () => {
+  const state = await start({ "download-expect": ARMED });
+  const [panel] = state.panels;
+  state.context.fetch = async () => {
+    panel.close();
+    return { ok: true, status: 200, text: async () => "" };
+  };
+  await state.buttons["Download 2 missing"].click();
+  assert.equal(state.frames.length, 0);
+  assert.deepEqual(state.sent, []);
+});
+
+test("a download that started as the queue stopped is cancelled, still expected", async () => {
+  let panel;
+  let finds = 0;
+  const state = await start({
+    "download-expect": ARMED,
+    "download-find": () => {
+      finds += 1;
+      if (finds === 1) {
+        panel.close();
+        return { ok: true, id: null };
+      }
+      return { ok: true, id: 7 };
+    },
+  });
+  [panel] = state.panels;
+  await state.buttons["Download 2 missing"].click();
+  assert.deepEqual(state.sent, [
+    "download-expect",
+    "download-find",
+    "download-find",
+    "download-cancel",
+  ]);
+});
