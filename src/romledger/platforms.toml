@@ -3,9 +3,9 @@
 # [ignore] lists site systems that are deliberately unsupported (no console DAT is mapped).
 
 [ignore]
-vimm = ["WiiWare", "X360-D"]
+vimm = ["DSi", "N3DS", "WiiWare", "X360-D"]
 consoleroms = [
-    "3do", "amiga", "apple-2", "atari-st", "bbc-micro", "commodore-64-preservation",
+    "amiga", "apple-2", "atari-st", "bbc-micro", "commodore-64-preservation",
     "commodore-64-tapes", "cps1", "cps2", "cps3", "dos", "famicom", "mame", "new-geo", "pc-fx",
     "scummvm", "sega-naomi", "sharp-x68000", "turbo-duo", "wonderswan", "wonderswan-color",
     "zx-spectrum",
@@ -173,6 +173,11 @@ consoleroms = "psp"
 dat = "redump/Philips - CD-i"
 vimm = "CDi"
 consoleroms = "cd-i"
+
+[3do]
+dat = "redump/The 3DO Company - 3DO"
+vimm = "3DO"
+consoleroms = "3do"
 
 [xbox]
 dat = "redump/Microsoft - Xbox"

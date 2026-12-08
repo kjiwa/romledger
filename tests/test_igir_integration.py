@@ -1,5 +1,6 @@
 import hashlib
 import shutil
+import subprocess
 import zipfile
 import zlib
 from pathlib import Path
@@ -19,9 +20,12 @@ GAMES = {
 }
 
 
+REGISTRY = registry.load()
+
+
 @pytest.fixture(autouse=True)
 def only_nes(monkeypatch: pytest.MonkeyPatch) -> None:
-    nes = registry.load()["nes"]
+    nes = REGISTRY["nes"]
     monkeypatch.setattr(registry, "load", lambda: {"nes": nes})
 
 
@@ -205,3 +209,31 @@ def test_import_files_a_game_whose_name_repeats_in_another_dat_block(
     assert capsys.readouterr().out == "moved nes 1\n"
     assert names(roms / "nes") == {"Delta (USA) (Alt).nes"}
     assert names(inbox) == set()
+
+
+@needs_igir
+def test_every_slug_is_the_folder_igir_files_its_dat_under(tmp_path: Path) -> None:
+    dats, roms, out = tmp_path / "dats", tmp_path / "roms", tmp_path / "out"
+    dats.mkdir()
+    roms.mkdir()
+    entries = REGISTRY
+    for slug, entry in entries.items():
+        name, data = entry.dat.split("/", 1)[1], slug.encode() * 100
+        (roms / f"{slug}.bin").write_bytes(data)
+        (dats / f"{name}.dat").write_text(
+            f'clrmamepro (\n\tname "{name}"\n)\ngame (\n\tname "{slug}"\n'
+            f'\trom ( name "{slug}.bin" size {len(data)} crc {zlib.crc32(data):08x} )\n)\n'
+        )
+
+    subprocess.run(  # noqa: S603
+        [
+            *[*igir.command(), "copy", "--dat", str(dats), "--input", str(roms)],
+            *["--cache-path", str(tmp_path / "igir.cache"), "--output", f"{out}/{{romm}}"],
+        ],
+        cwd=tmp_path,
+        check=True,
+    )
+
+    assert {path.relative_to(out).as_posix() for path in out.rglob("*.bin")} == {
+        f"{slug}/{slug}.bin" for slug in entries
+    }

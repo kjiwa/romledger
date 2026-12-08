@@ -44,7 +44,7 @@ def test_ignore_table_is_not_a_platform() -> None:
 
 def test_ignored_codes() -> None:
     ignored = registry.ignored()
-    assert ignored["vimm"] == {"WiiWare", "X360-D"}
+    assert ignored["vimm"] == {"DSi", "N3DS", "WiiWare", "X360-D"}
     assert "famicom" in ignored["consoleroms"]
 
 
