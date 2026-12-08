@@ -6,6 +6,7 @@
 //   read         the page's kind and games, or null when there is nothing to do on it
 //   downloadUrl  the address a game page offers for its download, or null
 //   downloadForm the selector of the game page's download form
+//   downloadButton the selector, within that form, of what starts the download
 //   messages     the site's own wording for a slow-down answer and a missing download
 (() => {
   "use strict";
@@ -14,6 +15,7 @@
   const GAME_PATH = /^\/vault\/\d+\/?$/;
   const SECTION_PATH = /^\/vault\/([^/\d][^/]*)\/(?:[A-Za-z]|number)\/?$/;
   const DOWNLOAD_FORM = "#dl-form";
+  const DOWNLOAD_BUTTON = 'button, input[type="submit"], input[type="button"], input[type="image"]';
   const DOWNLOAD_HOST = /^([a-z0-9-]+\.)+vimm\.net$/;
 
   function decodeBase64(text) {
@@ -169,6 +171,7 @@
     read,
     downloadUrl,
     downloadForm: DOWNLOAD_FORM,
+    downloadButton: DOWNLOAD_BUTTON,
     messages: {
       slowDown: "Vimm's Lair says to slow down. Try again later.",
       paused:

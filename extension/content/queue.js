@@ -2,8 +2,7 @@ const missingQueue = (() => {
   "use strict";
 
   const api = globalThis.browser ?? globalThis.chrome;
-  const GAP_KEY = "gapSeconds";
-  const ROUTE_KEY = "routeDownloads";
+  const { GAP_KEY, ROUTE_KEY } = romledger;
   const STOPPED = { ok: false, stopped: true, error: "Stopped." };
   const POLL_MS = 3000;
   const FIND_MS = 1000;
@@ -44,9 +43,9 @@ const missingQueue = (() => {
     return STOPPED;
   }
 
-  async function findDownload(site, url, queue) {
+  async function findDownload(site, url, since, queue) {
     for (let tries = 0; tries < FIND_TRIES && !queue.stopped; tries += 1) {
-      const reply = await page.ask({ type: "download-find", url });
+      const reply = await page.ask({ type: "download-find", url, since });
       if (!reply.ok || reply.id !== null) {
         return reply;
       }
@@ -56,13 +55,21 @@ const missingQueue = (() => {
   }
 
   async function startFrom(site, url, queue) {
-    await page.ask({ type: "download-expect" });
+    const expected = await page.ask({ type: "download-expect" });
+    if (!expected.armed) {
+      return { ok: false, error: expected.error || romledger.DOWNLOADS_OFF };
+    }
+    const since = new Date().toISOString();
     const frame = document.createElement("iframe");
     frame.hidden = true;
     frame.src = url;
     document.body.append(frame);
     try {
-      return await findDownload(site, url, queue);
+      const found = await findDownload(site, url, since, queue);
+      if (!found.ok) {
+        await page.ask({ type: "download-unexpect" });
+      }
+      return found;
     } finally {
       frame.remove();
     }
@@ -92,7 +99,7 @@ const missingQueue = (() => {
     if (outcome.ok && outcome.state === "complete") {
       return page.row(entry.title, note(outcome.filename));
     }
-    const error = outcome.ok ? outcome.reason || outcome.state : outcome.error;
+    const error = outcome.ok ? romledger.downloadError(outcome.reason) : outcome.error;
     return page.row(entry.title, page.badge("Failed", "error", error), note(error));
   }
 
@@ -129,13 +136,15 @@ const missingQueue = (() => {
     }
   }
 
+  function stopQueue(queue) {
+    queue.stopped = true;
+    queue.resume?.();
+  }
+
   function queueControls(site, panel, queue) {
     const progress = note("");
     progress.setAttribute("role", "status");
-    const stop = page.button("Stop", () => {
-      queue.stopped = true;
-      queue.resume?.();
-    });
+    const stop = page.button("Stop", () => stopQueue(queue));
     const resume = page.button("Resume", () => queue.resume());
     resume.hidden = true;
     stop.hidden = true;
@@ -168,9 +177,15 @@ const missingQueue = (() => {
   }
 
   function offerOptions(panel, count, onEnabled) {
+    const problem = page.notice("", "error");
+    const open = async () => {
+      const reply = await page.ask({ type: "open-options" });
+      problem.textContent = reply.ok ? "" : reply.error;
+    };
     const waiting = [
       page.notice(`${count} missing. Turn on downloading in the options to fetch them.`),
-      page.button("Open options", () => page.ask({ type: "open-options" }), "primary"),
+      page.button("Open options", open, "primary"),
+      problem,
     ];
     panel.append(...waiting);
     const listener = (changes) => {
@@ -183,9 +198,9 @@ const missingQueue = (() => {
     api.storage.onChanged.addListener(listener);
   }
 
-  async function offerQueue(site, panel, ready, approximate) {
+  async function offerQueue(site, panel, ready, approximate, queue) {
     const stored = await api.storage.local.get(GAP_KEY);
-    const queue = { stopped: false, resume: null, gapMs: romledger.gapSeconds(stored[GAP_KEY]) * 1000 };
+    queue.gapMs = romledger.gapSeconds(stored[GAP_KEY]) * 1000;
     const controls = queueControls(site, panel, queue);
     const caution = approximate
       ? ` ${approximate} matched by title; check their region and version.`
@@ -210,11 +225,15 @@ const missingQueue = (() => {
       return;
     }
     const stored = await api.storage.local.get(ROUTE_KEY);
-    const panel = page.panel("Missing games");
+    const queue = { stopped: false, resume: null, gapMs: 0 };
+    const panel = page.panel("Missing games", () => stopQueue(queue));
+    const offer = () => offerQueue(site, panel, ready, approximate, queue);
     if (stored[ROUTE_KEY] === true) {
-      await offerQueue(site, panel, ready, approximate);
+      await offer();
     } else {
-      offerOptions(panel, ready.length, () => offerQueue(site, panel, ready, approximate));
+      offerOptions(panel, ready.length, () =>
+        offer().catch((error) => panel.append(page.notice(error.message, "error"))),
+      );
     }
   }
 

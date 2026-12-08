@@ -180,9 +180,21 @@ def ping_host(launcher: Path) -> str | None:
         )
     except (OSError, subprocess.TimeoutExpired) as error:
         return f"the host did not answer ({error})"
-    (size,) = native.LENGTH.unpack(done.stdout[: native.LENGTH.size] or b"\0\0\0\0")
-    try:
-        answer = json.loads(done.stdout[native.LENGTH.size : native.LENGTH.size + size])
-    except ValueError:
+    answer = _reply_in(done.stdout)
+    if answer is None:
         return "the host answered with something that is not a message"
     return None if answer.get("ok") is True else str(answer.get("error", "no answer"))
+
+
+def _reply_in(output: bytes) -> dict[str, object] | None:
+    header, body = output[: native.LENGTH.size], output[native.LENGTH.size :]
+    if len(header) < native.LENGTH.size:
+        return None
+    (size,) = native.LENGTH.unpack(header)
+    if len(body) < size:
+        return None
+    try:
+        answer = json.loads(body[:size])
+    except ValueError:
+        return None
+    return answer if isinstance(answer, dict) else None

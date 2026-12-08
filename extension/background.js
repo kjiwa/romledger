@@ -6,10 +6,8 @@ if (typeof importScripts === "function") {
 
 const api = globalThis.browser ?? globalThis.chrome;
 const HOST = "io.github.kjiwa.romledger";
-const ROUTE_KEY = "routeDownloads";
-const LAST_IMPORT_KEY = "lastImport";
+const { ROUTE_KEY, LAST_IMPORT_KEY, DOWNLOADS_OFF } = romledger;
 const NOT_INSTALLED = 'Run "romledger extension install", then reload the extension.';
-const DOWNLOADS_OFF = "Turn on the download option in the romledger options.";
 const EXPECT_MS = 60000;
 const MISSING_HOST = /not found|forbidden|no such native application/i;
 
@@ -62,7 +60,7 @@ function ask(request) {
   });
 }
 
-async function findDownload(url) {
+async function findDownload(url, since) {
   const downloads = globalThis.chrome?.downloads;
   const stored = await api.storage.local.get(ROUTE_KEY);
   if (!downloads?.search || stored[ROUTE_KEY] !== true) {
@@ -72,7 +70,7 @@ async function findDownload(url) {
     return { ok: false, error: "Refused a download that is not from a supported site." };
   }
   try {
-    const [item] = await downloads.search({ url });
+    const [item] = await downloads.search({ url, startedAfter: since, orderBy: ["-startTime"] });
     return { ok: true, id: item ? item.id : null };
   } catch (error) {
     return { ok: false, error: error.message };
@@ -106,7 +104,7 @@ async function downloadState(id) {
 
 function route(message) {
   if (message.type === "download-find") {
-    return findDownload(message.url);
+    return findDownload(message.url, message.since);
   }
   if (message.type === "download-cancel") {
     return cancelDownload(message.id);
@@ -116,6 +114,9 @@ function route(message) {
   }
   if (message.type === "download-expect") {
     return expectDownload();
+  }
+  if (message.type === "download-unexpect") {
+    return unexpectDownload();
   }
   if (message.type === "open-options") {
     return api.runtime.openOptionsPage().then(
@@ -141,7 +142,7 @@ function route(message) {
 }
 
 api.runtime.onMessage.addListener((message, _sender, respond) => {
-  route(message).then(respond);
+  route(message).then(respond, (error) => respond({ ok: false, error: error.message }));
   return true;
 });
 
@@ -182,6 +183,13 @@ function settleExpected() {
   }
 }
 
+async function unexpectDownload() {
+  if (expected > 0) {
+    settleExpected();
+  }
+  return { ok: true };
+}
+
 function onDeterminingFilename(item, suggest) {
   if (!romledger.isSiteDownload(item)) {
     suggest();
@@ -212,7 +220,7 @@ async function importFinished(change) {
     return;
   }
   const [item] = await globalThis.chrome.downloads.search({ id: change.id });
-  if (!item || !romledger.isSiteDownload(item)) {
+  if (!item || !romledger.isSiteDownload(item) || !romledger.isRouted(item.filename)) {
     return;
   }
   const reply = await ask({ type: "import", path: item.filename });
@@ -224,14 +232,41 @@ async function importFinished(change) {
 
 let listening = false;
 
+function onDownloadChanged(change) {
+  importFinished(change).catch(() => {});
+}
+
 function listenForDownloads() {
   const downloads = globalThis.chrome?.downloads;
   if (!listening && downloads?.onChanged) {
-    downloads.onChanged.addListener((change) => importFinished(change).catch(() => {}));
+    downloads.onChanged.addListener(onDownloadChanged);
     listening = true;
   }
 }
 
+function onSettingsChanged(changes, area) {
+  if (area === "local" && changes[ROUTE_KEY] && changes[ROUTE_KEY].newValue !== true) {
+    disarm();
+  }
+}
+
+function onPermissionsRemoved(removed) {
+  if (removed.permissions?.includes("downloads")) {
+    disarm();
+    listening = false;
+  }
+}
+
+// A registration outlives a stopped worker and stalls other downloads. Chrome forgets it only
+// when a listener that was added is removed, so removeListener alone does nothing.
+function dropStaleListener() {
+  const determining = globalThis.chrome?.downloads?.onDeterminingFilename;
+  determining?.addListener(onDeterminingFilename);
+  determining?.removeListener(onDeterminingFilename);
+}
+
+dropStaleListener();
 listenForDownloads();
+api.storage.onChanged.addListener(onSettingsChanged);
 api.permissions.onAdded.addListener(listenForDownloads);
-api.storage.local.remove(["url", "token"]);
+api.permissions.onRemoved.addListener(onPermissionsRemoved);

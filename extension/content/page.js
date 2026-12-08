@@ -7,8 +7,12 @@ const page = (() => {
   let panels = 0;
   let failureBox = null;
 
-  function ask(message) {
-    return api.runtime.sendMessage(message);
+  async function ask(message) {
+    try {
+      return await api.runtime.sendMessage(message);
+    } catch {
+      return { ok: false, error: romledger.NO_WORKER };
+    }
   }
 
   function setStatus(recognized, detail) {
@@ -53,7 +57,7 @@ const page = (() => {
     return element;
   }
 
-  function panel(heading) {
+  function panel(heading, onClose) {
     const element = document.createElement("aside");
     element.className = "romledger-panel";
     const head = document.createElement("div");
@@ -65,7 +69,10 @@ const page = (() => {
     title.setAttribute("aria-level", "2");
     title.textContent = heading;
     element.setAttribute("aria-labelledby", title.id);
-    const close = button("Close", () => element.remove());
+    const close = button("Close", () => {
+      element.remove();
+      onClose?.();
+    });
     close.setAttribute("aria-label", `Close ${heading}`);
     head.append(title, close);
     element.append(head);

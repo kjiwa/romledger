@@ -136,7 +136,7 @@ class Host:
             elif isinstance(name, str) and isinstance(request.get("platform"), str):
                 platform = request["platform"]
                 if platform not in context.config.platforms:
-                    raise HostError(f"unknown platform {platform!r}")
+                    raise HostError(f'unknown platform "{platform}"')
                 regions = [str(region) for region in request.get("regions") or [] if region]
                 matches = lookup.by_name(database, platform, name, regions)
             else:

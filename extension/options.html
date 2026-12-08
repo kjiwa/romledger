@@ -28,7 +28,7 @@
     <p id="downloads-unsupported" class="muted" hidden>Downloading from Vimm's Lair needs a Chromium browser. Firefox does not offer the event it relies on.</p>
     <div class="field" id="route-field" hidden>
       <label><input id="route" type="checkbox" aria-describedby="route-help"> Download from Vimm's Lair into Downloads/romledger</label>
-      <p class="muted" id="route-help">Asks the browser for the downloads permission. It lets the Download button on a Vimm's Lair list page fetch every missing game, and moves downloads you start yourself into that folder. Add <code>~/Downloads/romledger</code> to <code>library.inboxes</code> and each finished download is imported at once.</p>
+      <p class="muted" id="route-help">Asks the browser for the downloads permission. It lets a Vimm's Lair list page fetch every missing game, and moves downloads you start with a game page's Download button into that folder. File names are watched only from the start of such a download until it is named, for at most a minute; during that time other extensions' downloads can lose the name they ask for. Add <code>~/Downloads/romledger</code> to <code>library.inboxes</code> and each finished download is imported at once.</p>
     </div>
     <p id="route-result" class="romledger-notice" role="status"></p>
     <div class="field" id="gap-field" hidden>

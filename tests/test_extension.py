@@ -218,7 +218,7 @@ def test_ping_reports_garbage_from_the_host(tmp_path: Path) -> None:
 def test_ping_reports_an_error_answer(tmp_path: Path) -> None:
     launcher = tmp_path / "native-host"
     body = '{"ok":false,"error":"roms: not a directory"}'
-    launcher.write_text(f"#!/bin/sh\nprintf '\\055\\000\\000\\000%s' '{body}'\n")
+    launcher.write_text(f"#!/bin/sh\nprintf '\\054\\000\\000\\000%s' '{body}'\n")
     launcher.chmod(0o755)
     assert extension.ping_host(launcher) == "roms: not a directory"
 
@@ -229,3 +229,18 @@ def test_ping_reports_a_host_that_says_nothing(tmp_path: Path) -> None:
     launcher.chmod(0o755)
     assert extension.ping_host(launcher) == "the host answered with something that is not a message"
     assert os.access(launcher, os.X_OK)
+
+
+@pytest.mark.parametrize(
+    "output",
+    [
+        pytest.param("\\005\\000", id="a cut-off length"),
+        pytest.param("\\002\\000\\000\\000[]", id="not an object"),
+        pytest.param("\\044\\000\\000\\000{}", id="shorter than its length"),
+    ],
+)
+def test_ping_rejects_a_reply_that_is_not_a_message(tmp_path: Path, output: str) -> None:
+    launcher = tmp_path / "native-host"
+    launcher.write_text(f"#!/bin/sh\nprintf '{output}'\n")
+    launcher.chmod(0o755)
+    assert extension.ping_host(launcher) == "the host answered with something that is not a message"

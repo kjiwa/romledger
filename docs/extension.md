@@ -50,9 +50,12 @@ instead of the download button.
 
 With it on, a download you start with a game page's Download button, or the queue below, from
 Vimm's Lair (a `*.vimm.net` host) is saved into `Downloads/romledger` under the file name the site
-gave, and a list page gets a "Download N missing" box. Other extensions' downloads are left alone:
-Chrome ignores the folder an extension asks for while any extension watches file names, so
-romledger watches only for a minute around each of its own downloads.
+gave, and a list page gets a "Download N missing" box.
+
+Chrome ignores the folder and file name another extension asks for while any extension watches
+file names. romledger watches only from a press of a game page's Download button, or the queue
+starting a game, until the browser names that download. It stops after a minute if no download
+starts, and at once when the queue gives up on one or the option is turned off.
 
 The button downloads each game marked Missing, one at a time, in the order of the page, and shows
 the saved path of each. Keep the tab open until it says Finished. Games matched by title
@@ -62,17 +65,17 @@ Each download starts from the Vimm's Lair page the way a click on its Download b
 start at least the "Wait between downloads" set in the options apart: 15 seconds by default, and
 from 15 to 600. A longer wait is gentler on the site. The queue stops at the first failed
 download, and says why beside the game, or when Vimm's Lair answers that you are going too fast;
-wait a while before starting it again. Chrome may ask once to allow Vimm's Lair to download
-multiple files.
+wait a while before starting it again. Stop, or closing the box, ends the queue and cancels the
+download in progress. Chrome may ask once to allow Vimm's Lair to download multiple files.
 
 Vimm's Lair asks for a Turnstile check before it offers a download. The extension never solves it.
-When a game page comes back without a download form, the queue pauses; open any game page, pass
-the check, and press Resume.
+When a game page comes back without a download form, or with an error other than the one for going
+too fast, the queue pauses; open any game page, pass the check, and press Resume.
 
-Add `~/Downloads/romledger` as an inbox (`romledger init` offers to) and the extension imports
-each file as soon as its download finishes. The popup shows the outcome of the last import. Files
-you copy into an inbox yourself are filed by `romledger import`, or by `romledger import --watch`
-while it runs.
+Add `~/Downloads/romledger` as an inbox (`romledger init` offers to) and the extension imports each
+Vimm's Lair download saved there as soon as it finishes. The popup shows the outcome of the last
+import. Files you copy into an inbox yourself are filed by `romledger import`, or by `romledger
+import --watch` while it runs.
 
 ## What it shows
 

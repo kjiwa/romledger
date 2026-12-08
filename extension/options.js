@@ -7,8 +7,7 @@ const route = document.getElementById("route");
 const routeResult = document.getElementById("route-result");
 const gap = document.getElementById("gap");
 const gapResult = document.getElementById("gap-result");
-const ROUTE_KEY = "routeDownloads";
-const GAP_KEY = "gapSeconds";
+const { ROUTE_KEY, GAP_KEY } = romledger;
 const DOWNLOADS = { permissions: ["downloads"] };
 
 function report(element, text, kind) {
@@ -42,7 +41,7 @@ async function test() {
   check.textContent = "Checking...";
   const reply = await api.runtime
     .sendMessage({ type: "platforms" })
-    .catch(() => ({ ok: false, error: "The extension could not reach its background worker." }));
+    .catch(() => ({ ok: false, error: romledger.NO_WORKER }));
   check.disabled = false;
   check.textContent = "Check connection";
   if (reply.ok) {
@@ -114,4 +113,4 @@ async function saveGap() {
 check.addEventListener("click", test);
 gap.addEventListener("change", saveGap);
 route.addEventListener("change", toggleRoute);
-load();
+load().catch((error) => report(result, error.message, "error"));

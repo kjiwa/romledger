@@ -18,13 +18,16 @@ page.run(async () => {
 
   async function annotateGame(view, slug) {
     const panel = page.panel("romledger");
+    const loading = page.notice("Loading...");
+    panel.append(loading);
     for (const disc of view.discs) {
       const result = await lookupDisc(disc, slug);
-      panel.append(page.row(disc.name, result.ok ? page.matchBadge(result.match) : page.failure(result)));
+      loading.before(page.row(disc.name, result.ok ? page.matchBadge(result.match) : page.failure(result)));
       if (!result.ok) {
         page.reportOnce(result);
       }
     }
+    loading.textContent = "";
   }
 
   async function annotateList(site, view, slug) {
@@ -65,10 +68,16 @@ page.run(async () => {
     const arm = () => {
       if (Date.now() - armedAt > ARM_DEBOUNCE_MS) {
         armedAt = Date.now();
-        page.ask({ type: "download-expect" }).catch(() => {});
+        page.ask({ type: "download-expect" });
       }
     };
-    form.addEventListener("click", arm, true);
+    // A script's form.submit() fires no submit event, so the button's click arms too.
+    const armOnButton = (event) => {
+      if (event.target.closest(site.downloadButton)) {
+        arm();
+      }
+    };
+    form.addEventListener("click", armOnButton, true);
     form.addEventListener("submit", arm, true);
   }
 
