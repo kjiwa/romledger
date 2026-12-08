@@ -2,16 +2,19 @@
 
 ## Set up and check
 
-You need [uv](https://docs.astral.sh/uv/) and Node.js 22.22+.
+You need [uv](https://docs.astral.sh/uv/), [ShellCheck](https://www.shellcheck.net) and the
+Node.js in [Setup](docs/setup.md#requirements).
 
 ```sh
 uv sync
 uv run ruff check && uv run ruff format --check && uv run mypy && uv run pytest -q
 npx --yes markdownlint-cli2@0.23.3 "**/*.md"
+shellcheck scripts/*.sh
+uvx zizmor==1.30.1 .github/workflows
 ```
 
-Tests marked `igir` run the real igir and are skipped by default; run them with
-`uv run pytest -m igir --no-cov`.
+Tests marked `igir` (the real igir) and `live` (the real sites) are skipped by default; run them
+with `uv run pytest -m igir --no-cov` and `uv run pytest -m live --no-cov`.
 
 ## Extension
 
@@ -23,8 +26,9 @@ sh scripts/extension-check.sh
 
 `extension-check.sh` loads the unpacked extension in Chromium against a fictional library and
 fixture pages, with the real native host (`romledger.native`) answering through the browser's
-native messaging. With a directory argument it also writes the popup screenshots. `addons-linter` warns that Firefox ignores `background.service_worker`; that key is
-for Chrome, and Firefox uses `background.scripts`.
+native messaging. With a directory argument it also writes the popup screenshots. `addons-linter`
+warns that Firefox ignores `background.service_worker`; that key is for Chrome, and Firefox uses
+`background.scripts`.
 
 Each supported site is one adapter in `extension/sites/` (see `vimm.js`). It says how to read the
 site's pages (`read`), which downloads are its own (`isDownload`), how a game page offers its
@@ -53,7 +57,7 @@ It checks that:
 
 A finding means a site, the registry, or a pin needs a change. Each has a stable key such as
 `vimm:new-platform:Amiga`, `vimm:missing-platform:PS3`, `consoleroms:contract:listing`,
-`dat:missing:nes`, or `igir:update:v5.8.0`. `contract` keys mean a page changed shape; a platform
+`dat:missing:nes`, or `igir:update:<tag>`. `contract` keys mean a page changed shape; a platform
 index page with no platform links at all is `<site>:contract:platform-links`, while a registry code
 absent from an otherwise normal index is `<site>:missing-platform:<code>`. `dat:missing` means HTTP
 404. The command exits 1 when there are findings.
@@ -73,8 +77,8 @@ its finding is gone, unless its key starts with an unverified prefix. A finding 
 closed as completed opens a new issue; close the issue as "not planned" to silence it.
 
 To support a platform a site lists, add its code to that platform's row in
-`src/romledger/platforms.toml`, or add a new row with `dat`, `vimm`, and `consoleroms` keys. To decline
-it, add the code to the `[ignore]` table in the same file.
+`src/romledger/platforms.toml`, or add a new row with `dat`, `vimm`, and `consoleroms` keys. To
+decline it, add the code to the `[ignore]` table in the same file.
 
 Fix by key:
 

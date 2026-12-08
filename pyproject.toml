@@ -40,7 +40,7 @@ Changelog = "https://github.com/kjiwa/romledger/blob/master/CHANGELOG.md"
 romledger = "romledger.cli:main"
 
 [dependency-groups]
-dev = ["pytest", "pytest-cov", "mypy", "ruff"]
+dev = ["pytest", "pytest-cov", "mypy", "ruff", "playwright==1.64.0"]
 
 [tool.hatch.build.targets.sdist]
 exclude = ["/.github", "/docs/images"]
@@ -61,7 +61,7 @@ select = ["E", "F", "I", "UP", "B", "S", "SIM", "RUF"]
 
 [tool.mypy]
 strict = true
-files = ["src", "tests"]
+files = ["src", "tests", "scripts"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

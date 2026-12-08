@@ -1,6 +1,7 @@
 # Troubleshooting
 
-Errors print as `romledger: error: <message>` and exit with a nonzero status; see the [exit status table](setup.md#output-and-exit-status).
+Errors print as `romledger: error: <message>` and exit with a nonzero status; see the
+[exit status table](setup.md#output-and-exit-status).
 
 ## `config file not found`
 
@@ -72,8 +73,8 @@ Cause: `missing X` ran before the first scan. Fix: run `romledger scan X`.
 
 ## `igir not found and Node.js 22.22+ (with npx) is required to run it`
 
-Cause: neither `igir` nor `npx` is on `PATH`. Fix: install Node.js 22.22 or newer, or put
-igir on `PATH`.
+Cause: neither `igir` nor `npx` is on `PATH`. Fix: install Node.js (see
+[requirements](setup.md#requirements)), or put igir on `PATH`.
 
 ## `igir exited with status N`
 
@@ -201,7 +202,8 @@ the URL or in `HTTPS_PROXY`.
 
 Cause: `canary` found drift; the exit status is 1. Run `romledger canary --json` for the detail.
 
-Maintainers: see the key list in [CONTRIBUTING.md](https://github.com/kjiwa/romledger/blob/master/CONTRIBUTING.md#drift-checks).
+Maintainers: see the key list in
+[CONTRIBUTING.md](https://github.com/kjiwa/romledger/blob/master/CONTRIBUTING.md#drift-checks).
 
 ## `unverified <prefix>`
 
@@ -212,9 +214,9 @@ those keys stay open. Run it again later.
 ## `note: <url>: ...`
 
 Not an error: `canary` could not conclude for that site (`HTTP 403`, `HTTP 429`, `HTTP 5xx`, any
-other unexpected status, `request failed (...)`, `bot challenge page`, or a robots.txt refusal) and skipped its other
-checks. The exit status is not affected. Run it again later. A rate limit on GitHub's API clears
-by itself; set `GITHUB_TOKEN` to raise it.
+other unexpected status, `request failed (...)`, `bot challenge page`, or a robots.txt refusal) and
+skipped its other checks. The exit status is not affected. Run it again later. A rate limit on
+GitHub's API clears by itself; set `GITHUB_TOKEN` to raise it.
 
 ## `Run "romledger extension install", then reload the extension.`
 
