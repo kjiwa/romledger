@@ -399,3 +399,14 @@ def test_import_locked_takes_the_lock_around_the_import(
     result = importer.import_locked(env.config, env.data)
     assert result.moved == {"nes": 1}
     assert held == [True]
+
+
+def test_an_unreadable_inbox_folder_is_warned(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    env = Env(tmp_path)
+    env.reports = [[]]
+    denied = PermissionError(13, "Permission denied", "/in/locked")
+    monkeypatch.setattr(igir, "unreadable", lambda inboxes: [denied])
+    env.run()
+    assert capsys.readouterr().err == "romledger: warning: skipping /in/locked: Permission denied\n"

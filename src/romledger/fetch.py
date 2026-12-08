@@ -21,6 +21,7 @@ class FetchResult:
     failed: list[tuple[str, str]] = field(default_factory=list)
     blocked: list[str] = field(default_factory=list)
     skipped: list[str] = field(default_factory=list)
+    waiting: list[str] = field(default_factory=list)
 
 
 class _SetAside(Exception):
@@ -83,10 +84,15 @@ def fetch_platform(
     client: httpx.Client,
     throttle: http.Throttle,
     only: str | None = None,
+    dropped: set[str] | None = None,
 ) -> FetchResult:
+    dropped = set() if dropped is None else dropped
     games = scan.missing_games(data_dir, slug)
-    names = select_sources(slug, config.platforms[slug], only)
-    run = _Run(config.library.inboxes, sources_factory(config.platforms[slug], names), dry_run)
+    names = [
+        name for name in select_sources(slug, config.platforms[slug], only) if name not in dropped
+    ]
+    sources = sources_factory(config.platforms[slug], names)
+    run = _Run(config.library.inboxes, sources, dry_run, dropped)
     for game in games:
         if not run.sources or (limit is not None and len(run.result.fetched) >= limit):
             break
@@ -101,8 +107,11 @@ def fetch_platform(
 
 
 class _Run:
-    def __init__(self, inboxes: Sequence[Path], sources: list[Source], dry_run: bool) -> None:
+    def __init__(
+        self, inboxes: Sequence[Path], sources: list[Source], dry_run: bool, dropped: set[str]
+    ) -> None:
         self.result = FetchResult()
+        self._dropped = dropped
         self._inboxes = inboxes
         self.sources = sources
         self._dry_run = dry_run
@@ -121,6 +130,7 @@ class _Run:
                 blocked = True
             except (SourceChanged, SourceRefused) as error:
                 self._drop(source, error)
+                self._dropped.add(source.name)
                 failure = str(error)
             except _SetAside as error:
                 set_aside = error.path
@@ -147,6 +157,7 @@ class _Run:
         waiting = self._waiting(candidate.filename)
         if waiting is not None:
             self._skip(game, f"{waiting} is waiting to be imported")
+            self.result.waiting.append(game)
             return True
         if self._dry_run:
             term.say(f"would fetch {game} ({source.name})")

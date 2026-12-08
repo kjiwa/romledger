@@ -184,7 +184,8 @@ wanted](#what-counts-as-wanted)).
 
 Files under `<inbox>/unmatched/`, `<inbox>/unwanted/`, `<inbox>/duplicates/` and
 `<inbox>/extracted/` are ignored, as are AppleDouble (`._*`), `.DS_Store`, and partial downloads
-(`*.part`, `*.crdownload`, `*.download`).
+(`*.part`, `*.crdownload`, `*.download`). An inbox folder that cannot be read is skipped with a
+warning, here and in `import`.
 
 ## status
 
@@ -217,11 +218,12 @@ command line. For each game it asks every such source that carries the platform,
 takes the first match. `romledger platforms` lists the sources of each platform; see
 [sources.md](sources.md) for what each can do. A download is written
 as `<name>.part`, resumed if it was interrupted, checked against the size the server announced,
-then renamed. Then it runs `import`, unless `--no-import`.
+then renamed. Then it runs `import` if it downloaded a file or found one already waiting, unless
+`--no-import`.
 
 Output per game is `fetched <game> (<source>)`, `not found <game>`, `skipped <game>: <path> ...` or
-`failed <game>: <reason>`, then a summary line. A failed game does not stop the others, unless the
-source refuses requests (see [sources.md](sources.md)). A game is skipped when the file a source
+`failed <game>: <reason>`, then a summary line. A failed game does not stop the others, unless it
+drops the source (see [sources.md](sources.md)). A game is skipped when the file a source
 would send already sits in an inbox, waiting to be imported, or in `<inbox>/unmatched/`,
 `unwanted/` or `duplicates/` from an earlier import (delete that file to try again), or when
 robots.txt disallows it. Every platform you name must have been scanned before anything downloads.

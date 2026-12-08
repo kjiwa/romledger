@@ -3,7 +3,7 @@ import pytest
 
 from conftest import FakeThrottle
 from romledger import __version__, http
-from romledger.sources.errors import SourceBlocked
+from romledger.sources.errors import SourceBlocked, SourceRefused
 
 
 def test_client_settings() -> None:
@@ -135,9 +135,15 @@ def test_robots_missing_allows_everything(status: int) -> None:
     assert load(status, "").allowed("https://a.example/anything")
 
 
-@pytest.mark.parametrize("status", [401, 403, 500])
+@pytest.mark.parametrize("status", [400, 401])
 def test_robots_error_blocks_everything(status: int) -> None:
     assert not load(status, "").allowed("https://a.example/anything")
+
+
+@pytest.mark.parametrize("status", [403, 429, 500, 503])
+def test_a_site_refusing_its_robots_file_is_a_refusal(status: int) -> None:
+    with pytest.raises(SourceRefused, match=rf"a\.example/robots\.txt: HTTP {status}"):
+        load(status, "")
 
 
 def test_require_allowed_names_url_and_robots() -> None:

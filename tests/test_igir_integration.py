@@ -237,3 +237,37 @@ def test_every_slug_is_the_folder_igir_files_its_dat_under(tmp_path: Path) -> No
     assert {path.relative_to(out).as_posix() for path in out.rglob("*.bin")} == {
         f"{slug}/{slug}.bin" for slug in entries
     }
+
+
+@needs_igir
+@pytest.mark.parametrize("command", ["import", "scan"])
+def test_an_unreadable_inbox_folder_does_not_stop_the_rest(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    command: str,
+) -> None:
+    data = tmp_path / "data"
+    monkeypatch.setenv(config.DATA_ENV, str(data))
+    dat = data / "dats" / "no-intro" / f"{NES}.dat"
+    dat.parent.mkdir(parents=True)
+    dat.write_text(dat_text(NES))
+    roms, inbox, other = tmp_path / "roms", tmp_path / "inbox", tmp_path / "other"
+    roms.mkdir()
+    (inbox / "locked").mkdir(parents=True)
+    other.mkdir()
+    (inbox / "Alpha (USA).nes").write_bytes(GAMES["Alpha (USA)"])
+    (other / "Beta (USA).nes").write_bytes(GAMES["Beta (USA)"])
+    path = tmp_path / "config.toml"
+    path.write_text(f'[library]\nroms = "{roms}"\ninboxes = ["{inbox}", "{other}"]\n')
+    (inbox / "locked" / "kept.nes").write_bytes(b"kept")
+    (inbox / "locked").chmod(0)
+    try:
+        assert cli.main(["--config", str(path), command]) == 0
+    finally:
+        (inbox / "locked").chmod(0o755)
+    captured = capsys.readouterr()
+    assert f"warning: skipping {inbox / 'locked'}: Permission denied" in captured.err
+    assert (inbox / "locked" / "kept.nes").read_bytes() == b"kept"
+    if command == "import":
+        assert names(roms) == {"nes/Alpha (USA).nes", "nes/Beta (USA).nes"}

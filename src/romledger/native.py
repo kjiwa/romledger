@@ -1,6 +1,7 @@
 import dataclasses
 import json
 import os
+import sqlite3
 import struct
 import sys
 import threading
@@ -173,6 +174,8 @@ def reply(host: Host, request: Request) -> dict[str, Any]:
         return {"id": identifier, "ok": True, "data": host.handle(request)}
     except (HostError, *EXPECTED_ERRORS) as error:
         return {"id": identifier, "ok": False, "error": str(error)}
+    except sqlite3.Error as error:
+        return {"id": identifier, "ok": False, "error": state.describe(error)}
     except Exception:
         print(traceback.format_exc(), file=sys.stderr)
         return {"id": identifier, "ok": False, "error": "romledger hit an unexpected error"}

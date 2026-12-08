@@ -203,10 +203,11 @@ def test_a_database_error_is_warned_not_raised(tmp_path: Path) -> None:
     assert harness.warnings[0].startswith("state database: database is locked.")
 
 
-def test_an_unreadable_inbox_folder_is_warned_once_not_skipped(
+def test_an_unreadable_folder_is_warned_once_and_the_rest_imports(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     harness = Harness(tmp_path)
+    harness.leave = True
     harness.put("a.nes")
     (harness.inbox / "locked").mkdir()
     real = os.scandir
@@ -217,7 +218,7 @@ def test_an_unreadable_inbox_folder_is_warned_once_not_skipped(
         return real(path)
 
     monkeypatch.setattr(os, "scandir", scandir)
-    assert harness.settle() is False
-    assert harness.imports == []
-    assert len(harness.warnings) == 1
-    assert "Permission denied" in harness.warnings[0]
+    assert harness.settle() is True
+    harness.settle()
+    assert len(harness.imports) == 1
+    assert harness.warnings == [f"skipping {harness.inbox / 'locked'}: Permission denied"]

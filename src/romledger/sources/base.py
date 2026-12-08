@@ -63,8 +63,8 @@ class Site:
 
 
 def _status_error(url: str, status: int) -> FetchError:
-    refused = status in (httpx.codes.FORBIDDEN, httpx.codes.TOO_MANY_REQUESTS) or status >= 500
-    return (SourceRefused if refused else FetchError)(f"{url}: HTTP {status}")
+    kind = SourceRefused if status == httpx.codes.TOO_MANY_REQUESTS else FetchError
+    return kind(f"{url}: HTTP {status}")
 
 
 def fetch_to(

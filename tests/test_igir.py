@@ -1,3 +1,5 @@
+import itertools
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -185,3 +187,29 @@ def test_unrunnable_tool_is_an_error(tmp_path: Path, monkeypatch: pytest.MonkeyP
 
     with pytest.raises(igir.ToolError, match="cannot run igir"):
         igir.report([Path("a.dat")], [], tmp_path / "c", (), broken)
+
+
+def test_junk_excludes_never_glob_into_an_unreadable_folder(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(shutil, "which", fake_which({"igir"}))
+    inbox = tmp_path / "inbox"
+    (inbox / "locked").mkdir(parents=True)
+    (inbox / "sub").mkdir()
+    real = os.scandir
+
+    def scandir(path: str) -> object:
+        if str(path).endswith("locked"):
+            raise PermissionError(13, "Permission denied", str(path))
+        return real(path)
+
+    monkeypatch.setattr(os, "scandir", scandir)
+    runner = Recorder()
+    igir.move([], [inbox], "out", tmp_path / "cache", runner=runner)
+    argv = runner.argv
+    excluded = {value for flag, value in itertools.pairwise(argv) if flag == "--input-exclude"}
+    assert f"{inbox}/._*" in excluded
+    assert f"{inbox}/sub/*.part" in excluded
+    assert not any("**" in value or "locked" in value for value in excluded)
+    (error,) = igir.unreadable([inbox])
+    assert igir.skip_message(error) == f"skipping {inbox / 'locked'}: Permission denied"

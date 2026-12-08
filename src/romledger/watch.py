@@ -18,10 +18,10 @@ EXPECTED_ERRORS = (ConfigError, ToolError, OSError, sqlite3.Error)
 Snapshot = dict[str, tuple[int, int]]
 
 
-def snapshot(inboxes: Sequence[Path]) -> Snapshot:
+def snapshot(inboxes: Sequence[Path], onerror: Callable[[OSError], None] | None = None) -> Snapshot:
     found: Snapshot = {}
     for inbox in inboxes:
-        for directory, names, filenames in os.walk(inbox, onerror=_fail):
+        for directory, names, filenames in os.walk(inbox, onerror=onerror):
             if Path(directory) == inbox:
                 names[:] = [name for name in names if name not in igir.SET_ASIDE]
             for filename in filenames:
@@ -34,10 +34,6 @@ def snapshot(inboxes: Sequence[Path]) -> Snapshot:
                     continue
                 found[str(path)] = (stat.st_size, stat.st_mtime_ns)
     return found
-
-
-def _fail(error: OSError) -> None:
-    raise error
 
 
 class Watcher:
@@ -58,15 +54,18 @@ class Watcher:
         self._attempted: Snapshot = {}
         self._steady = 0
         self._warned = ""
+        self._unreadable: set[str] = set()
 
     def poll(self) -> bool:
         try:
             context = self._load()
-            current = snapshot(context.config.library.inboxes)
         except EXPECTED_ERRORS as error:
             self._complain(error)
             return False
         self._warned = ""
+        unreadable: list[OSError] = []
+        current = snapshot(context.config.library.inboxes, unreadable.append)
+        self._report_unreadable(unreadable)
         self._steady = self._steady + 1 if current == self._previous else 0
         self._previous = current
         if not current:
@@ -76,10 +75,10 @@ class Watcher:
         self._attempted = current
         try:
             self._run_import(context)
-            after = snapshot(context.config.library.inboxes)
         except EXPECTED_ERRORS as error:
             self._complain(error)
             return False
+        after = snapshot(context.config.library.inboxes)
         self._attempted = {
             path: stamp for path, stamp in after.items() if current.get(path) == stamp
         }
@@ -89,6 +88,12 @@ class Watcher:
         while True:
             self._sleep(self._interval)
             self.poll()
+
+    def _report_unreadable(self, errors: list[OSError]) -> None:
+        messages = {igir.skip_message(error) for error in errors}
+        for message in sorted(messages - self._unreadable):
+            self._warn(message)
+        self._unreadable = messages
 
     def _complain(self, error: Exception) -> None:
         message = state.describe(error) if isinstance(error, sqlite3.Error) else str(error)

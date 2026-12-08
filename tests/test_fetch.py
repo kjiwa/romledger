@@ -369,7 +369,17 @@ def test_build_sources() -> None:
     assert [source.name for source in built] == ["consoleroms"]
 
 
-@pytest.mark.parametrize("status", [403, 429, 503])
+@pytest.mark.parametrize("status", [403, 500, 503])
+def test_a_failed_download_does_not_drop_the_source(
+    inbox: Path, data_dir: Path, status: int
+) -> None:
+    source = FakeSource("consoleroms", {game: found(game) for game in GAMES})
+    result = run(inbox, data_dir, [source], Network(["Alpha"], status))
+    assert result.fetched == ["Beta (USA)", "Gamma (USA)"]
+    assert [game for game, _ in result.failed] == ["Alpha (USA)"]
+
+
+@pytest.mark.parametrize("status", [429])
 def test_a_refused_download_drops_the_source(
     inbox: Path, data_dir: Path, capsys: pytest.CaptureFixture[str], status: int
 ) -> None:

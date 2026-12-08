@@ -8,7 +8,7 @@ from urllib.robotparser import RobotFileParser
 import httpx
 
 from romledger import __version__
-from romledger.sources.errors import SourceBlocked
+from romledger.sources.errors import SourceBlocked, SourceRefused
 
 USER_AGENT = f"romledger/{__version__} (+https://github.com/kjiwa/romledger)"
 ROBOTS_AGENT = "romledger"
@@ -95,9 +95,16 @@ def load_robots(base_url: str, client: httpx.Client, throttle: Throttle) -> Robo
     robots_url = f"{base_url}/robots.txt"
     throttle.wait(robots_url)
     response = client.get(robots_url)
+    _require_answer(robots_url, response.status_code)
     parser = RobotFileParser()
     parser.parse(_robots_lines(response))
     return Robots(parser)
+
+
+# A site refusing or failing to serve the file has stated no rule, so this is not a block.
+def _require_answer(url: str, status: int) -> None:
+    if status in (httpx.codes.FORBIDDEN, httpx.codes.TOO_MANY_REQUESTS) or status >= 500:
+        raise SourceRefused(f"{url}: HTTP {status}")
 
 
 def _robots_lines(response: httpx.Response) -> list[str]:

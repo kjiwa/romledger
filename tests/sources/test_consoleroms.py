@@ -264,7 +264,7 @@ def test_an_unreachable_listing_refuses_the_source(throttle: http.Throttle) -> N
 
 
 @pytest.mark.parametrize(
-    ("status", "refused"), [(403, True), (404, False), (429, True), (500, True)]
+    ("status", "refused"), [(403, False), (404, False), (429, True), (500, False)]
 )
 def test_only_a_refusal_on_a_game_page_refuses_the_source(
     site: Site, throttle: http.Throttle, status: int, refused: bool

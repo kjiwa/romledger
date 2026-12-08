@@ -105,6 +105,12 @@ Cause: the value is not a list of argument lists, or an argument is empty. Fix: 
 
 Cause: `[hooks]` supports only `after_import`. Fix: remove the key.
 
+## `warning: skipping <folder>: Permission denied`
+
+Cause: `scan` or `import` cannot read a folder inside an inbox, so the files in it are left alone.
+The rest of the inbox is processed. Fix: change the folder's permissions, or move it out of the
+inbox.
+
 ## `warning: <path> is not under any inbox; left in place`
 
 Cause: igir reported a file outside every configured inbox, so `import` will not move it. Fix:
@@ -151,8 +157,8 @@ Cause: `--limit` needs a whole number of at least 1. Fix: pass one, or omit the 
 ## `failed <game>: <reason>`
 
 Cause: that game could not be downloaded; `fetch` exits 1 and goes on to the next game, unless the
-source refused (HTTP 403, 429 or 5xx, or an unreadable game listing). Fix: read the reason, then run
-`fetch` again; interrupted downloads resume. Reasons:
+error drops the source (see [sources.md](sources.md)). Fix: read the reason, then run `fetch` again;
+interrupted downloads resume. Reasons:
 
 - `<url>: HTTP N`: the site refused or lost the file. Retry later, or download by hand.
 - `downloaded N bytes, expected M; removed it`: the transfer was cut short. Retry.
@@ -171,9 +177,9 @@ exits 1. Fix: download by hand, and update romledger or report it.
 
 ## `<url>: not fetched, <host>/robots.txt disallows it for user agent romledger`
 
-Cause: the site's robots.txt forbids that URL, or could not be read. `fetch` skips the source for
-the run, reports the game as `skipped`, and does not count it as a failure. Fix: honor it, and
-download by hand.
+Cause: the site's robots.txt forbids that URL, or answered with an unexpected status. `fetch` skips
+the source for the run, reports the game as `skipped`, and does not count it as a failure. Fix:
+honor it, and download by hand.
 
 ## `warning: ambiguous: <game> matches N ConsoleRoms rows; skipped`
 
@@ -182,7 +188,8 @@ Cause: several ConsoleRoms rows fit the game's title. Fix: download that game by
 ## `warning: skipping <source>: ...`
 
 Cause: the source was blocked, refused or changed (the message after the colon says which; see the
-entries above). The rest of the games use the remaining sources.
+entries above). The rest of the games use the remaining sources. A refused or changed source is not
+asked again for the platforms that follow.
 
 ## `Proxy password for <user>@<host>:`
 
