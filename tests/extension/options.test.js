@@ -10,7 +10,7 @@ const romledger = require("../../extension/lib/romledger.js");
 
 const SOURCE = fs.readFileSync(path.join(__dirname, "../../extension/options.js"), "utf8");
 
-function load({ stored = {}, grant = true, revoke = true, failSet = false, reply, reject = false } = {}) {
+function load({ stored = {}, grant = true, revoke = true, failSet = false, failGet = false, reply, reject = false } = {}) {
   const elements = {};
   const element = (id) => {
     elements[id] ??= {
@@ -37,7 +37,12 @@ function load({ stored = {}, grant = true, revoke = true, failSet = false, reply
   const chrome = {
     storage: {
       local: {
-        get: async () => ({ ...local }),
+        get: async () => {
+          if (failGet) {
+            throw new Error("storage is gone");
+          }
+          return { ...local };
+        },
         set: async (values) => {
           if (failSet) {
             throw new Error("quota");
@@ -206,4 +211,11 @@ test("a gap that cannot be stored is reported and the field is reset", async () 
 test("a refused gap is flagged invalid", async () => {
   const { elements } = await change("5", { stored: { gapSeconds: 30 } });
   assert.equal(elements.gap.attributes["aria-invalid"], "true");
+});
+
+test("settings that cannot be read are reported", async () => {
+  const { elements } = load({ failGet: true });
+  await settle();
+  assert.equal(elements.result.textContent, "storage is gone");
+  assert.equal(elements.result.dataset.kind, "error");
 });

@@ -36,12 +36,14 @@ function load(stored, downloads = true, extra = {}) {
   const ports = [];
   const handlers = [];
   const opened = [];
+  const stores = [];
+  const removed = [];
   const chrome = {
     storage: {
+      onChanged: { addListener: (listener) => stores.push(listener) },
       local: {
         get: async () => ({ ...local }),
         set: async (values) => Object.assign(local, values),
-        remove: async (keys) => keys.forEach((key) => delete local[key]),
       },
     },
     runtime: {
@@ -54,16 +56,28 @@ function load(stored, downloads = true, extra = {}) {
         return port;
       },
     },
-    permissions: { onAdded: { addListener: (listener) => added.push(listener) } },
+    permissions: {
+      onAdded: { addListener: (listener) => added.push(listener) },
+      onRemoved: { addListener: (listener) => removed.push(listener) },
+    },
   };
   const listeners = [];
+  const calls = [];
   const timers = [];
   const changed = [];
   if (downloads) {
     chrome.downloads = {
       onDeterminingFilename: {
-        addListener: (l) => listeners.push(l),
-        removeListener: (l) => listeners.splice(listeners.indexOf(l), 1),
+        addListener: (l) => {
+          calls.push("add");
+          listeners.push(l);
+        },
+        removeListener: (l) => {
+          calls.push("remove");
+          if (listeners.includes(l)) {
+            listeners.splice(listeners.indexOf(l), 1);
+          }
+        },
       },
       onChanged: { addListener: (l) => changed.push(l) },
       ...extra,
@@ -73,7 +87,7 @@ function load(stored, downloads = true, extra = {}) {
   vm.runInNewContext(SOURCE, { chrome, romledger, URLSearchParams, setTimeout, clearTimeout: () => {} });
   const ask = (message) =>
     new Promise((resolve) => handlers[0](message, null, (reply) => resolve({ ...reply })));
-  return { listeners, timers, added, changed, local, ports, ask, opened };
+  return { listeners, calls, timers, added, removed, stores, changed, local, ports, ask, opened, chrome };
 }
 
 function decide(listener, item) {
@@ -89,6 +103,10 @@ function decide(listener, item) {
 test("no filename listener is registered at load", () => {
   const { listeners } = load({ routeDownloads: true });
   assert.equal(listeners.length, 0);
+});
+
+test("a registration left by a stopped worker is added and removed at start", () => {
+  assert.deepEqual(load({}).calls, ["add", "remove"]);
 });
 
 test("download-expect arms the listener only when routing is on", async () => {
@@ -157,10 +175,59 @@ test("foreign downloads get suggest() with no argument and keep the listener arm
   assert.equal(listeners.length, 1);
 });
 
-test("the listener attaches when the permission arrives later", () => {
-  const { listeners, added } = load({}, false);
+test("completed downloads are watched once the permission arrives later", () => {
+  const { added, chrome } = load({}, false);
+  const watching = [];
+  chrome.downloads = { onChanged: { addListener: (l) => watching.push(l) } };
+  added[0]({ permissions: ["downloads"] });
+  added[0]({ permissions: ["downloads"] });
+  assert.equal(watching.length, 1);
+});
+
+test("turning routing off removes the listener at once", async () => {
+  const { listeners, stores, ask } = load({ routeDownloads: true });
+  await ask({ type: "download-expect" });
+  stores[0]({ gapSeconds: { newValue: 20 } }, "local");
+  assert.equal(listeners.length, 1);
+  stores[0]({ routeDownloads: { newValue: false } }, "local");
   assert.equal(listeners.length, 0);
-  assert.equal(added.length, 1);
+  await ask({ type: "download-expect" });
+  assert.equal(listeners.length, 1);
+});
+
+test("giving the downloads permission back disarms and watches again on the next grant", async () => {
+  const { listeners, added, removed, changed, ask } = load({ routeDownloads: true });
+  await ask({ type: "download-expect" });
+  removed[0]({ permissions: ["tabs"] });
+  assert.equal(listeners.length, 1);
+  removed[0]({ permissions: ["downloads"] });
+  assert.equal(listeners.length, 0);
+  added[0]({ permissions: ["downloads"] });
+  assert.equal(changed.length, 2);
+  assert.equal(changed[0], changed[1]);
+});
+
+test("download-unexpect gives up one expected download", async () => {
+  const { listeners, ask } = load({ routeDownloads: true });
+  await ask({ type: "download-expect" });
+  await ask({ type: "download-expect" });
+  assert.deepEqual(await ask({ type: "download-unexpect" }), { ok: true });
+  assert.equal(listeners.length, 1);
+  await ask({ type: "download-unexpect" });
+  assert.equal(listeners.length, 0);
+  await ask({ type: "download-unexpect" });
+  await ask({ type: "download-expect" });
+  await ask({ type: "download-unexpect" });
+  assert.equal(listeners.length, 0);
+});
+
+test("a request that throws is answered with the error", async () => {
+  const ask = loadMessages({}, {
+    search: async () => {
+      throw new Error("boom");
+    },
+  });
+  assert.deepEqual(await ask({ type: "download-state", id: 7 }), { ok: false, error: "boom" });
 });
 
 function loadMessages(stored, downloads) {
@@ -175,8 +242,11 @@ test("download-find answers with the id of the download the page started", async
   const ask = loadMessages({ routeDownloads: true }, {
     search: async (query) => (queries.push(query), [{ id: 7 }]),
   });
-  assert.deepEqual(await ask({ type: "download-find", url: GAME_URL }), { ok: true, id: 7 });
-  assert.deepEqual(queries.map((query) => query.url), [GAME_URL]);
+  const since = "2026-01-01T00:00:00.000Z";
+  assert.deepEqual(await ask({ type: "download-find", url: GAME_URL, since }), { ok: true, id: 7 });
+  assert.deepEqual(plain(queries), [
+    { url: GAME_URL, startedAfter: since, orderBy: ["-startTime"] },
+  ]);
 });
 
 test("download-find answers with no id while the browser lists nothing", async () => {
@@ -312,7 +382,7 @@ test("a finished Vimm download is imported and the outcome is kept for the popup
 });
 
 test("a failed import is kept as an error", async () => {
-  const done = { id: 7, url: "https://dl3.vimm.net/x", filename: "/x/G.zip" };
+  const done = { id: 7, url: "https://dl3.vimm.net/x", filename: "/x/romledger/G.zip" };
   const { changed, ports, local } = load({ routeDownloads: true }, true, {
     search: async () => [done],
   });
@@ -342,10 +412,12 @@ test("downloads that are unfinished, foreign or unrouted are not imported", asyn
   assert.equal(gone.ports.length, 0);
 });
 
-test("the url and token of the old HTTP setup are forgotten", async () => {
-  const { local } = load({ url: "http://127.0.0.1:8730", token: "t", routeDownloads: true });
+test("a Vimm download saved outside the romledger folder is not imported", async () => {
+  const kept = { id: 7, url: "https://dl3.vimm.net/x", filename: "/home/user/Downloads/G.zip" };
+  const { changed, ports } = load({ routeDownloads: true }, true, { search: async () => [kept] });
+  changed[0]({ id: 7, state: { current: "complete" } });
   await settle();
-  assert.deepEqual(local, { routeDownloads: true });
+  assert.equal(ports.length, 0);
 });
 
 test("open-options opens the options page", async () => {

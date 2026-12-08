@@ -399,6 +399,86 @@ def is_romledger(worker: Worker) -> bool:
         return False
 
 
+GAME_WITH_FORMATS = (
+    '<form action="https://dl3.vimm.net/" id="dl-form">'
+    '<input type="hidden" name="mediaId" value="9">'
+    '<select name="alt"><option value="0">iso</option><option value="1">rvz</option></select>'
+    "<button>Download</button></form>"
+)
+
+
+def serve_attachment(route: Route) -> None:
+    route.fulfill(
+        status=200,
+        headers={
+            "Content-Type": "application/zip",
+            "Content-Disposition": 'attachment; filename="Submitted.zip"',
+        },
+        body="PK",
+    )
+
+
+def foreign_probe(runner: Page | Worker, port: int, saved_to: Path, label: str) -> list[str]:
+    """A download from elsewhere that asks for a file name must be saved under it."""
+    found = runner.evaluate(
+        DOWNLOAD_SCRIPT, {"url": f"http://127.0.0.1:{port}/page", "filename": f"probe/{label}.zip"}
+    )
+    if found == str(saved_to / "probe" / f"{label}.zip"):
+        return []
+    return [f"non-vimm download lost its requested filename ({label}): {found}"]
+
+
+def check_game_form(context: BrowserContext, port: int, saved_to: Path) -> list[str]:
+    context.route(
+        "https://vimm.net/vault/77",
+        lambda route: route.fulfill(
+            status=200,
+            content_type="text/html",
+            body=f"<!doctype html><body>{pages()['vimm.net', '/vault/77']}{GAME_WITH_FORMATS}",
+        ),
+    )
+    context.route("https://dl3.vimm.net/**", serve_attachment)
+    page = context.new_page()
+    page.goto("https://vimm.net/vault/77")
+    badges(page, 2)
+    page.locator("select").click()
+    page.keyboard.press("Escape")
+    page.wait_for_timeout(500)
+    problems = foreign_probe(context.pages[0], port, saved_to, "after-format-select")
+    page.get_by_role("button", name="Download").click()
+    routed = saved_to / "romledger" / "Submitted.zip"
+    for _ in range(100):
+        if routed.is_file():
+            break
+        page.wait_for_timeout(100)
+    else:
+        problems.append("vimm game page: the Download button's file was not routed")
+    problems += foreign_probe(context.pages[0], port, saved_to, "after-form-submit")
+    page.close()
+    return problems
+
+
+def check_routing_off(worker: Worker, port: int, saved_to: Path) -> list[str]:
+    worker.evaluate("expectDownload()")
+    worker.evaluate("chrome.storage.local.set({ routeDownloads: false })")
+    problems = foreign_probe(worker, port, saved_to, "after-routing-off")
+    worker.evaluate("chrome.storage.local.set({ routeDownloads: true })")
+    return problems
+
+
+def check_worker_restart(
+    context: BrowserContext, worker: Worker, port: int, saved_to: Path
+) -> list[str]:
+    """Stops the worker while it watches file names. Run last: the worker handle dies."""
+    page = context.pages[0]
+    worker.evaluate("expectDownload()")
+    session = context.new_cdp_session(page)
+    session.send("ServiceWorker.enable")
+    session.send("ServiceWorker.stopAllWorkers")
+    page.wait_for_timeout(1500)
+    return foreign_probe(page, port, saved_to, "after-worker-restart")
+
+
 def check_vimm_download(playwright: Playwright, directory: Path, unpacked: Path) -> list[str]:
     """Runs a browser Playwright does not steer: its download handling replaces the file names."""
     saved_to = directory / "downloads"
@@ -443,6 +523,7 @@ def check_vimm_download(playwright: Playwright, directory: Path, unpacked: Path)
             "Browser.setDownloadBehavior", {"behavior": "default"}
         )
         context = connected.contexts[0]
+        context.pages[0].goto(f"chrome-extension://{extension.EXTENSION_ID}/options.html")
         worker = None
         for attempt in range(WORKER_TRIES):
             worker = next((w for w in context.service_workers if is_romledger(w)), None)
@@ -455,26 +536,28 @@ def check_vimm_download(playwright: Playwright, directory: Path, unpacked: Path)
         if worker is None:
             return ["vimm download: the extension did not load"]
         worker.evaluate("chrome.storage.local.set({ routeDownloads: true })")
-        probed = worker.evaluate(
-            DOWNLOAD_SCRIPT, {"url": f"http://127.0.0.1:{port}/page", "filename": "probe/page.zip"}
-        )
+        problems = foreign_probe(worker, port, saved_to, "unarmed")
+        url = f"http://dl3.vimm.net:{port}/?mediaId=9&token=t"
+        since = worker.evaluate("new Date().toISOString()")
         worker.evaluate("expectDownload()")
-        saved = worker.evaluate(
-            DOWNLOAD_SCRIPT, {"url": f"http://dl3.vimm.net:{port}/?mediaId=9&token=t"}
-        )
+        saved = worker.evaluate(DOWNLOAD_SCRIPT, {"url": url})
+        found = worker.evaluate("([url, since]) => findDownload(url, since)", [url, since])
         imported = worker.evaluate(LAST_IMPORT_SCRIPT)
+        if saved != str(saved_to / "romledger" / "Game (USA).zip"):
+            problems.append(f"vimm download: {saved}")
+        if not isinstance(found.get("id"), int):
+            problems.append(f"vimm download: the started download was not found: {found}")
+        if "is not an inbox" not in str(imported):
+            problems.append(f"vimm download import: the host did not answer: {imported}")
+        problems += check_game_form(context, port, saved_to)
+        problems += check_routing_off(worker, port, saved_to)
+        problems += check_worker_restart(context, worker, port, saved_to)
         connected.close()
     finally:
         browser.terminate()
         browser.wait()
         server.shutdown()
-    if probed != str(saved_to / "probe" / "page.zip"):
-        return [f"non-vimm download lost its requested filename: {probed}"]
-    if saved != str(saved_to / "romledger" / "Game (USA).zip"):
-        return [f"vimm download: {saved}"]
-    if "is not an inbox" not in str(imported):
-        return [f"vimm download import: the host did not answer the import request: {imported}"]
-    return []
+    return problems
 
 
 def capture(context: BrowserContext, url: str, output: Path | None, name: str) -> None:

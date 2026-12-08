@@ -17,17 +17,22 @@
   --rl-error-bg: #fbe3e3;
   --rl-accent: #2554c7;
   --rl-on-accent: #ffffff;
+  --rl-space-0: 1px;
   --rl-space-1: 4px;
   --rl-space-2: 8px;
   --rl-space-3: 12px;
   --rl-space-4: 16px;
   --rl-font: system-ui, sans-serif;
   --rl-text-sm: 0.8125rem;
+  --rl-text-md: 1rem;
+  --rl-leading: 1.5;
+  --rl-weight-bold: 600;
   --rl-text-lg: 1.25rem;
   --rl-radius: 6px;
   --rl-radius-pill: 999px;
   --rl-target: 44px;
   --rl-ring: 2px solid var(--rl-accent);
+  --rl-ring-offset: 2px;
   --rl-shadow: 0 2px 8px rgb(0 0 0 / 20%);
 }
 
@@ -56,9 +61,9 @@
 
 .romledger-badge {
   display: inline-block;
-  padding: 1px var(--rl-space-2);
+  padding: var(--rl-space-0) var(--rl-space-2);
   border-radius: var(--rl-radius-pill);
-  font: 600 var(--rl-text-sm) / 1.5 var(--rl-font);
+  font: var(--rl-weight-bold) var(--rl-text-sm) / var(--rl-leading) var(--rl-font);
   white-space: nowrap;
   color: var(--rl-unwanted);
   background: var(--rl-unwanted-bg);
@@ -85,6 +90,7 @@
 }
 
 .romledger-panel {
+  box-sizing: border-box;
   position: fixed;
   right: var(--rl-space-4);
   bottom: var(--rl-space-4);
@@ -102,7 +108,7 @@
   color: var(--rl-text);
   font: var(--rl-text-sm) / 1.4 var(--rl-font);
   box-shadow: var(--rl-shadow);
-  --rl-target: 32px;
+  color-scheme: light dark;
 }
 
 .romledger-panel-head {
@@ -130,7 +136,7 @@
   border-radius: var(--rl-radius);
   background: var(--rl-surface);
   color: var(--rl-text);
-  font: 600 var(--rl-text-sm) / 1.5 var(--rl-font);
+  font: var(--rl-weight-bold) var(--rl-text-sm) / var(--rl-leading) var(--rl-font);
   cursor: pointer;
 }
 
@@ -145,9 +151,10 @@
   opacity: 0.6;
 }
 
-.romledger-button:focus-visible {
+.ui :focus-visible,
+.romledger-panel :focus-visible {
   outline: var(--rl-ring);
-  outline-offset: 2px;
+  outline-offset: var(--rl-ring-offset);
 }
 
 .romledger-button[hidden] {
@@ -161,6 +168,7 @@
   background: var(--rl-unwanted-bg);
   color: var(--rl-unwanted);
   font-size: var(--rl-text-sm);
+  overflow-wrap: anywhere;
 }
 
 .romledger-notice[data-kind="ok"] {
@@ -173,7 +181,13 @@
   color: var(--rl-error);
 }
 
-.romledger-notice[hidden],
+/* A live region announces only while rendered, so an empty one takes no room instead. */
 .romledger-notice:empty {
-  display: none;
+  margin: 0;
+  padding: 0;
+  background: none;
+}
+
+.romledger-panel > .romledger-notice:empty {
+  margin-top: calc(-1 * var(--rl-space-2));
 }

@@ -22,7 +22,6 @@ function showNotice(id, text, kind) {
   const note = document.getElementById(id);
   note.textContent = text;
   note.dataset.kind = kind;
-  note.hidden = false;
 }
 
 async function showPageStatus() {
@@ -43,8 +42,8 @@ async function showPageStatus() {
 }
 
 async function showLastImport() {
-  const stored = await api.storage.local.get("lastImport");
-  const last = stored.lastImport;
+  const stored = await api.storage.local.get(romledger.LAST_IMPORT_KEY);
+  const last = stored[romledger.LAST_IMPORT_KEY];
   if (!last) {
     return;
   }
@@ -62,7 +61,8 @@ async function showLastImport() {
 async function main() {
   const reply = await api.runtime
     .sendMessage({ type: "platforms" })
-    .catch(() => ({ ok: false, error: "The extension could not reach its background worker." }));
+    .catch(() => ({ ok: false, error: romledger.NO_WORKER }));
+  document.getElementById("loading").textContent = "";
   if (reply.ok) {
     const tracked = reply.data.filter((platform) => platform.tracked);
     document.getElementById("platforms").replaceChildren(...tracked.map(platformItem));
@@ -83,4 +83,4 @@ document.getElementById("options").addEventListener("click", () => {
   );
 });
 
-main();
+main().catch((error) => showNotice("error", error.message, "error"));

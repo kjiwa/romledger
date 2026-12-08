@@ -9,7 +9,19 @@ const romledger = (() => {
     unscanned: ["Not scanned", "unknown"],
     unknown: ["Not in any DAT", "unknown"],
   };
-  const STATE_ORDER = ["have", "inbox", "missing", "unwanted", "unscanned", "unknown"];
+  const STATE_ORDER = Object.keys(STATES);
+  const ROUTE_KEY = "routeDownloads";
+  const GAP_KEY = "gapSeconds";
+  const LAST_IMPORT_KEY = "lastImport";
+  const NO_WORKER = "The extension could not reach its background worker.";
+  const DOWNLOADS_OFF = "Turn on the download option in the romledger options.";
+  const DOWNLOAD_ERRORS = [
+    [/^NETWORK_/, "The network connection failed."],
+    [/^SERVER_/, "The server did not send the file."],
+    [/^FILE_NO_SPACE$/, "The disk is full."],
+    [/^FILE_/, "The browser could not save the file."],
+    [/^USER_/, "The download was cancelled."],
+  ];
   const DOWNLOAD_FOLDER = "romledger";
   const DEFAULT_GAP_SECONDS = 15;
   const MIN_GAP_SECONDS = 15;
@@ -96,6 +108,15 @@ const romledger = (() => {
     return name === "" ? null : `${DOWNLOAD_FOLDER}/${name}`;
   }
 
+  function isRouted(path) {
+    return String(path || "").split(/[\\/]/).at(-2) === DOWNLOAD_FOLDER;
+  }
+
+  function downloadError(code) {
+    const known = DOWNLOAD_ERRORS.find(([pattern]) => pattern.test(code || ""));
+    return known ? known[1] : "The download was interrupted.";
+  }
+
   function queueable(entries) {
     const ready = entries.filter((entry) => entry.match.state === "missing");
     const approximate = ready.filter((entry) => describe(entry.match).approximate).length;
@@ -114,7 +135,14 @@ const romledger = (() => {
     progress,
     ago,
     downloadTarget,
+    isRouted,
+    downloadError,
     queueable,
+    ROUTE_KEY,
+    GAP_KEY,
+    LAST_IMPORT_KEY,
+    NO_WORKER,
+    DOWNLOADS_OFF,
     MIN_GAP_SECONDS,
     MAX_GAP_SECONDS,
   };

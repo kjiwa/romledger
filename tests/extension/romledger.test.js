@@ -121,3 +121,21 @@ test("progress groups thousands", () => {
     "1,234 of 2,000 wanted games (61%)",
   );
 });
+
+test("isRouted accepts only files directly in the romledger folder", () => {
+  assert.equal(romledger.isRouted("/home/user/Downloads/romledger/Game.zip"), true);
+  assert.equal(romledger.isRouted("C:\\Users\\u\\Downloads\\romledger\\Game.zip"), true);
+  assert.equal(romledger.isRouted("/home/user/Downloads/Game.zip"), false);
+  assert.equal(romledger.isRouted("/home/user/romledger/other/Game.zip"), false);
+  assert.equal(romledger.isRouted(""), false);
+});
+
+test("downloadError words the browser's codes as sentences", () => {
+  assert.equal(romledger.downloadError("NETWORK_FAILED"), "The network connection failed.");
+  assert.equal(romledger.downloadError("SERVER_FORBIDDEN"), "The server did not send the file.");
+  assert.equal(romledger.downloadError("FILE_NO_SPACE"), "The disk is full.");
+  assert.equal(romledger.downloadError("FILE_ACCESS_DENIED"), "The browser could not save the file.");
+  assert.equal(romledger.downloadError("USER_CANCELED"), "The download was cancelled.");
+  assert.equal(romledger.downloadError(""), "The download was interrupted.");
+  assert.equal(romledger.downloadError("CRASH"), "The download was interrupted.");
+});

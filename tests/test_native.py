@@ -127,7 +127,7 @@ def test_lookup_rejects_an_unknown_platform(env: Env) -> None:
     assert native.reply(env.host, request) == {
         "id": 1,
         "ok": False,
-        "error": "unknown platform 'zzz'",
+        "error": 'unknown platform "zzz"',
     }
 
 

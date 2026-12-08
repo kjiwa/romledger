@@ -1,7 +1,7 @@
 html {
   background: var(--rl-surface);
   color: var(--rl-text);
-  font: 1rem / 1.5 var(--rl-font);
+  font: var(--rl-text-md) / var(--rl-leading) var(--rl-font);
 }
 
 body {
@@ -25,7 +25,7 @@ h1 {
 
 h2 {
   margin: var(--rl-space-4) 0 var(--rl-space-2);
-  font-size: 1rem;
+  font-size: var(--rl-text-md);
 }
 
 p {
@@ -38,12 +38,6 @@ p {
   font-size: var(--rl-text-sm);
 }
 
-.stack {
-  display: flex;
-  flex-direction: column;
-  gap: var(--rl-space-2);
-}
-
 .field {
   display: flex;
   flex-direction: column;
@@ -52,13 +46,14 @@ p {
 }
 
 .field label {
-  font-weight: 600;
+  font-weight: var(--rl-weight-bold);
 }
 
 .field label:has(input[type="checkbox"]) {
   display: flex;
   align-items: center;
   gap: var(--rl-space-2);
+  min-height: var(--rl-target);
 }
 
 input[type="checkbox"] {
@@ -89,19 +84,6 @@ input[aria-invalid="true"] {
   border-color: var(--rl-error);
 }
 
-input:disabled {
-  opacity: 0.6;
-}
-
-:focus-visible {
-  outline: var(--rl-ring);
-  outline-offset: 2px;
-}
-
-a {
-  color: var(--rl-accent);
-}
-
 code {
   font-size: var(--rl-text-sm);
 }
@@ -126,15 +108,8 @@ progress {
   accent-color: var(--rl-accent);
 }
 
-.notices {
-  display: flex;
-  flex-direction: column;
-  gap: var(--rl-space-2);
-  margin-block: var(--rl-space-3);
-}
-
-.notices:not(:has(> :not([hidden]))) {
-  display: none;
+.notices > .romledger-notice:not(:empty) {
+  margin-block: var(--rl-space-2);
 }
 
 section > .romledger-notice {
