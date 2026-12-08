@@ -3,14 +3,12 @@
 # it also writes the popup screenshots there.
 set -eu
 
-readonly PLAYWRIGHT="playwright==1.64.0"
-
 main() {
-  _main_root=$(cd "$(dirname "$0")/.." && pwd)
+  _main_dir=$(dirname "$0")
+  _main_root=$(cd "$_main_dir/.." && pwd)
   cd "$_main_root"
-  uvx --from "$PLAYWRIGHT" playwright install chromium
-  uv run --no-project --with "$PLAYWRIGHT" --with-editable . \
-    python scripts/extension_check.py "$@"
+  uv run --locked playwright install chromium
+  uv run --locked python scripts/extension_check.py "$@"
 }
 
 main "$@"

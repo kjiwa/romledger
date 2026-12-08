@@ -31,7 +31,8 @@ do not unzip it.
 
 ## Install
 
-Requires Python 3.11+ and Node.js 22.22+ (romledger runs [igir](https://igir.io) through `npx`).
+Requires Python 3.11+ and Node.js (romledger runs [igir](https://igir.io) through `npx`); see
+[requirements](https://github.com/kjiwa/romledger/blob/master/docs/setup.md#requirements).
 
 ```sh
 uv tool install romledger

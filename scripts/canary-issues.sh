@@ -13,7 +13,7 @@ set -eu
 _require_tool() {
   _require_tool_name=$1
   if ! command -v "$_require_tool_name" >/dev/null 2>&1; then
-    echo "canary-issues: $_require_tool_name is required but not on PATH" >&2
+    printf 'canary-issues: %s is required but not on PATH\n' "$_require_tool_name" >&2
     return 1
   fi
 }
@@ -21,7 +21,7 @@ _require_tool() {
 _mutate() {
   if [ "$DRY_RUN" -eq 1 ]; then
     _mutate_line=$(printf '%s' "$*" | tr '\n' ' ')
-    echo "dry-run: gh $_mutate_line"
+    printf 'dry-run: gh %s\n' "$_mutate_line"
     return 0
   fi
   gh "$@"
@@ -39,7 +39,7 @@ _ensure_label() {
   case $_ensure_label_output in
     *"already exists"*) return 0 ;;
   esac
-  echo "canary-issues: $_ensure_label_output" >&2
+  printf 'canary-issues: %s\n' "$_ensure_label_output" >&2
   return 1
 }
 
@@ -50,11 +50,11 @@ _all_issues() {
 _validate_input() {
   _validate_input_file=$1
   if ! jq -e '.findings | type == "array"' "$_validate_input_file" >/dev/null 2>&1; then
-    echo "canary-issues: $_validate_input_file has no findings array" >&2
+    printf 'canary-issues: %s has no findings array\n' "$_validate_input_file" >&2
     return 1
   fi
   if ! jq -e '.inconclusive | type == "array"' "$_validate_input_file" >/dev/null 2>&1; then
-    echo "canary-issues: $_validate_input_file has no inconclusive array" >&2
+    printf 'canary-issues: %s has no inconclusive array\n' "$_validate_input_file" >&2
     return 1
   fi
 }
@@ -72,18 +72,14 @@ _unverified_prefixes() {
 _issue_body() {
   _issue_body_file=$1
   _issue_body_key=$2
-  jq -r --arg key "$_issue_body_key" '.findings[] | select(.key == $key)
-    | "\(.title)\n\n\(.detail)\n\nThe weekly canary found this."' "$_issue_body_file"
+  jq -r --arg key "$_issue_body_key" -f "$JQ_DIR/canary-issue-body.jq" "$_issue_body_file"
 }
 
-_is_tracked() {
-  _is_tracked_issues=$1
-  _is_tracked_title=$2
-  _is_tracked_count=$(printf '%s' "$_is_tracked_issues" | jq -r --arg title "$_is_tracked_title" \
-    '[.[] | select(.title == $title)
-      | select((.state | ascii_upcase) == "OPEN"
-        or (.stateReason // "" | ascii_upcase) == "NOT_PLANNED")] | length')
-  [ "$_is_tracked_count" -gt 0 ]
+_tracked_count() {
+  _tracked_count_issues=$1
+  _tracked_count_title=$2
+  printf '%s' "$_tracked_count_issues" |
+    jq -r --arg title "$_tracked_count_title" -f "$JQ_DIR/canary-tracked-count.jq"
 }
 
 _create_new() {
@@ -92,7 +88,8 @@ _create_new() {
   _create_new_keys=$(_finding_keys "$_create_new_findings")
   while IFS= read -r _create_new_key; do
     [ -n "$_create_new_key" ] || continue
-    if _is_tracked "$_create_new_issues" "$TITLE_PREFIX$_create_new_key"; then
+    _create_new_count=$(_tracked_count "$_create_new_issues" "$TITLE_PREFIX$_create_new_key")
+    if [ "$_create_new_count" -gt 0 ]; then
       continue
     fi
     _create_new_body=$(_issue_body "$_create_new_findings" "$_create_new_key")
@@ -105,10 +102,8 @@ ISSUES
 
 _open_numbers_and_keys() {
   _open_numbers_and_keys_issues=$1
-  printf '%s' "$_open_numbers_and_keys_issues" | jq -r --arg prefix "$TITLE_PREFIX" \
-    '.[] | select((.state | ascii_upcase) == "OPEN")
-      | select(.title | startswith($prefix))
-      | "\(.number) \(.title[($prefix | length):])"'
+  printf '%s' "$_open_numbers_and_keys_issues" |
+    jq -r --arg prefix "$TITLE_PREFIX" -f "$JQ_DIR/canary-open-issues.jq"
 }
 
 _is_unverified() {
@@ -137,7 +132,7 @@ _close_resolved() {
       continue
     fi
     if _is_unverified "$_close_resolved_key" "$_close_resolved_unverified"; then
-      echo "skip close $_close_resolved_key (unverified)"
+      printf 'skip close %s (unverified)\n' "$_close_resolved_key"
       continue
     fi
     _mutate issue close "$_close_resolved_number" \
@@ -171,8 +166,10 @@ main() {
 
   _require_tool gh
   _require_tool jq
+  _main_dir=$(dirname "$0")
+  readonly JQ_DIR="$_main_dir"
   if [ ! -f "$_main_findings" ]; then
-    echo "canary-issues: $_main_findings not found" >&2
+    printf 'canary-issues: %s not found\n' "$_main_findings" >&2
     exit 2
   fi
 

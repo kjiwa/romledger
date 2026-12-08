@@ -33,7 +33,7 @@ def test_command_falls_back_to_npx(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.mark.parametrize("found", [set(), {"npx"}, {"node"}])
 def test_command_requires_node(monkeypatch: pytest.MonkeyPatch, found: set[str]) -> None:
     monkeypatch.setattr(shutil, "which", fake_which(found))
-    with pytest.raises(igir.ToolError, match=r"Node\.js 22\.22\+"):
+    with pytest.raises(igir.ToolError, match=r"Node\.js 22\.22\.2\+"):
         igir.command()
 
 

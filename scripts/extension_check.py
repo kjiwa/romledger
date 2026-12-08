@@ -33,7 +33,8 @@ from playwright.sync_api import (
 from romledger import datindex, dats, extension, state
 from romledger.context import load_context
 
-EXTENSION = Path(__file__).resolve().parent.parent / "extension"
+SCRIPTS = Path(__file__).resolve().parent
+EXTENSION = SCRIPTS.parent / "extension"
 SCHEMES: tuple[Literal["light", "dark"], ...] = ("light", "dark")
 WIDTHS = {"phone": 393, "desktop": 1280}
 WORKER_TRIES = 300
@@ -43,6 +44,9 @@ GENESIS = {"Delta Run (USA)": "d" * 40, "Echo Run (USA)": "e" * 40}
 QUEUED = {"Foxtrot Run (USA)": "1" * 40, "Golf Run (USA)": "2" * 40}
 MISSING_SHA1 = "f" * 40
 JAPAN_TWIN = {"gb": {"Omega Quest (Japan)": "9" * 40}}
+STUB_DOWNLOADS = (SCRIPTS / "extension-check-stub-downloads.js").read_text()
+DOWNLOAD_SCRIPT = (SCRIPTS / "extension-check-download.js").read_text()
+LAST_IMPORT_SCRIPT = (SCRIPTS / "extension-check-last-import.js").read_text()
 FLAG = '<img src="/images/flags/{file}.png" class="flag" title="{title}">'
 
 
@@ -55,7 +59,7 @@ def write_dat(path: Path, games: dict[str, str]) -> None:
     path.write_text('clrmamepro (\n\tversion "1"\n)\n' + body)
 
 
-def seed(root: Path) -> None:
+def seed() -> None:
     context = load_context(None)
     layouts = {
         "gb": (SHA1, ("have", "missing", "inbox")),
@@ -162,10 +166,11 @@ def badges(page: Page, count: int) -> list[str]:
     page.wait_for_function(
         f"document.querySelectorAll('.romledger-badge').length >= {count}", timeout=10000
     )
-    return page.eval_on_selector_all(
+    found: list[str] = page.eval_on_selector_all(
         ".romledger-badge",
         "(nodes) => nodes.map((node) => node.parentElement.innerText.replace(/\\s+/g, ' ').trim())",
     )
+    return found
 
 
 def check_vimm_game(context: BrowserContext) -> list[str]:
@@ -193,20 +198,6 @@ def check_vimm_list(context: BrowserContext) -> list[str]:
         if found != expected:
             problems.append(f"vimm list {url}: {found}")
     return problems
-
-
-STUB_DOWNLOADS = """() => {
-  chrome.downloads.search = async ({ id, url }) => {
-    const number = id ?? Number(new URL(url).searchParams.get("mediaId")) - 30;
-    return [
-      {
-        id: number,
-        state: globalThis.stubState ?? "complete",
-        filename: `/saved/romledger/Game ${number}.zip`,
-      },
-    ];
-  };
-}"""
 
 
 def check_vimm_queue_offers_options(context: BrowserContext, worker: Worker) -> list[str]:
@@ -351,7 +342,7 @@ def check_vimm_queue_stops(context: BrowserContext, worker: Worker) -> list[str]
 def free_port() -> int:
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
-        return probe.getsockname()[1]
+        return int(probe.getsockname()[1])
 
 
 class ZipHandler(BaseHTTPRequestHandler):
@@ -367,34 +358,9 @@ class ZipHandler(BaseHTTPRequestHandler):
         pass
 
 
-DOWNLOAD_SCRIPT = """async ({ url, filename }) => {
-  const id = await chrome.downloads.download(filename ? { url, filename } : { url });
-  for (let tries = 0; tries < 100; tries += 1) {
-    const [item] = await chrome.downloads.search({ id });
-    if (item.state !== "in_progress") {
-      return item.filename;
-    }
-    await new Promise((done) => setTimeout(done, 100));
-  }
-  return "timeout";
-}"""
-
-
-LAST_IMPORT_SCRIPT = """async () => {
-  for (let tries = 0; tries < 100; tries += 1) {
-    const { lastImport } = await chrome.storage.local.get("lastImport");
-    if (lastImport) {
-      return lastImport.error || lastImport.lines.join("; ");
-    }
-    await new Promise((done) => setTimeout(done, 100));
-  }
-  return "timeout";
-}"""
-
-
 def is_romledger(worker: Worker) -> bool:
     try:
-        return worker.evaluate("chrome.runtime.getManifest().name") == "romledger"
+        return bool(worker.evaluate("chrome.runtime.getManifest().name") == "romledger")
     except Error:
         return False
 
@@ -644,7 +610,7 @@ def main() -> int:
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
         write_library(root / "library")
-        seed(root / "library")
+        seed()
         problems = run(root, output)
     for problem in problems:
         print(problem)

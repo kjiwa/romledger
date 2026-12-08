@@ -39,7 +39,7 @@ def command() -> list[str]:
     if shutil.which("npx") and shutil.which("node"):
         return ["npx", "--yes", f"igir@{IGIR_VERSION}"]
     raise ToolError(
-        "igir not found and Node.js 22.22+ (with npx) is required to run it. "
+        "igir not found and Node.js 22.22.2+ (with npx) is required to run it. "
         "Install Node.js from https://nodejs.org, or install igir and put it on PATH."
     )
 

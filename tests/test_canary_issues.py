@@ -235,6 +235,18 @@ def test_missing_gh(harness: Harness, tmp_path: Path) -> None:
     assert result.stderr == "canary-issues: gh is required but not on PATH\n"
 
 
+def test_failing_jq_does_not_create_issues(harness: Harness) -> None:
+    jq = harness.bin / "jq"
+    jq.write_text(
+        '#!/bin/sh\ncase "$*" in *"--arg title"*) exit 3 ;; esac\n'
+        f'exec "{shutil.which("jq")}" "$@"\n'
+    )
+    jq.chmod(0o755)
+    result = harness.run()
+    assert result.returncode != 0
+    assert not [command for command in harness.commands() if command.startswith("issue create")]
+
+
 def test_usage_errors(harness: Harness) -> None:
     assert SH is not None
     result = subprocess.run(  # noqa: S603
