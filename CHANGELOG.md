@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.8.0
+
+After upgrading, run `romledger extension install` again and reload the extension.
+
+- 3DO is a new platform.
+- Extension: file names are watched only while a game page's Download button or the queue is
+  starting a download, so other extensions' downloads keep their names more often. Turning
+  downloading off ends the watch, and Stop or Close no longer lets a download start or finish
+  outside `Downloads/romledger`. Browser errors read as sentences, and the popup, options and page
+  boxes have loading states and larger targets.
+- `extension install` records your PATH and data directory, so imports started from the browser
+  find Node and your library. A relative `--config` works, and a missing config file is an error.
+- `fetch` stops using a site that refuses it: after HTTP 429, a refused robots.txt, or three
+  refused downloads in a row. A page that robots.txt disallows is `skipped`, not a failure. A file
+  already waiting in an inbox is not downloaded again. With several platforms named, all are
+  checked before the first download.
+- `dats update` reports every DAT and carries on past one that fails.
+- Ctrl-C and a locked or damaged state database print an error instead of a traceback.
+- `import --watch` warns about a folder it cannot read.
+- `init` writes a valid config for paths that contain emoji.
+- Node.js 22.22.2 or later, which igir already required.
+
 ## 0.7.1
 
 - Extension: downloads that other extensions start keep the folder and file name they ask for.
