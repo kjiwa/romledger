@@ -8,7 +8,7 @@ from romledger import http, igir, scan, term
 from romledger.config import Config, ConfigError, Platform
 from romledger.sources import SOURCES, consoleroms
 from romledger.sources.base import Source, fetch_to
-from romledger.sources.errors import FetchError, SourceBlocked, SourceChanged
+from romledger.sources.errors import FetchError, SourceBlocked, SourceChanged, SourceRefused
 
 SourcesFactory = Callable[[Platform, Sequence[str]], list[Source]]
 REJECTED_DIRS = (igir.UNMATCHED_DIR, igir.UNWANTED_DIR, igir.DUPLICATES_DIR)
@@ -119,21 +119,20 @@ class _Run:
                 self._drop(source, error)
                 self.result.blocked.append(str(error))
                 blocked = True
-            except SourceChanged as error:
+            except (SourceChanged, SourceRefused) as error:
                 self._drop(source, error)
                 failure = str(error)
             except _SetAside as error:
                 set_aside = error.path
             except (FetchError, httpx.HTTPError, OSError) as error:
                 failure = str(error) or type(error).__name__
-        if blocked and failure is None:
-            failure = "blocked by robots.txt"
         if failure is not None:
             term.say(f"failed {game}: {failure}")
             self.result.failed.append((game, failure))
         elif set_aside is not None:
-            term.say(f"skipped {game}: {set_aside} was set aside by an earlier import")
-            self.result.skipped.append(game)
+            self._skip(game, f"{set_aside} was set aside by an earlier import")
+        elif blocked:
+            self._skip(game, "blocked by robots.txt")
         else:
             term.say(f"not found {game}")
             self.result.not_found.append(game)
@@ -145,6 +144,10 @@ class _Run:
         if candidate is None:
             return False
         self._reject_set_aside(candidate.filename)
+        waiting = self._waiting(candidate.filename)
+        if waiting is not None:
+            self._skip(game, f"{waiting} is waiting to be imported")
+            return True
         if self._dry_run:
             term.say(f"would fetch {game} ({source.name})")
         else:
@@ -152,6 +155,14 @@ class _Run:
             term.say(f"fetched {game} ({source.name})")
         self.result.fetched.append(game)
         return True
+
+    def _waiting(self, filename: str) -> Path | None:
+        paths = (inbox / filename for inbox in self._inboxes)
+        return next((path for path in paths if path.is_file()), None)
+
+    def _skip(self, game: str, reason: str) -> None:
+        term.say(f"skipped {game}: {reason}")
+        self.result.skipped.append(game)
 
     def _reject_set_aside(self, filename: str) -> None:
         for inbox in self._inboxes:

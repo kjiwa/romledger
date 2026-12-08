@@ -2,11 +2,12 @@ import io
 import os
 import sys
 import tempfile
+import tomllib
 from pathlib import Path
 
 import pytest
 
-from romledger import cli, config, registry
+from romledger import cli, config, registry, setup
 
 
 @pytest.fixture(autouse=True)
@@ -253,3 +254,9 @@ def test_init_prompt_cancelled(
     assert capsys.readouterr().err.endswith("\nromledger: error: cancelled\n")
     assert not (tmp_path / "c.toml").exists()
     assert not (tmp_path / "r").exists()
+
+
+def test_the_config_round_trips_a_path_outside_the_basic_plane(tmp_path: Path) -> None:
+    library = tmp_path / "\U0001f3ae roms"
+    text = setup.render_config(library, [library])
+    assert tomllib.loads(text)["library"]["roms"] == str(library)

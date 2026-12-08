@@ -14,8 +14,8 @@ and what is not.
    imports each Vimm's Lair download as it finishes. Each file is checked against the DAT, renamed
    to its DAT name and filed under `library/<platform>/`.
 4. Files that do not fit are set aside inside the inbox, never deleted: `inbox/unmatched/` (not in
-   any DAT), `inbox/unwanted/` (a valid dump you did not ask for) and `inbox/duplicates/` (you
-   already have it).
+   any DAT), `inbox/unwanted/` (a valid dump you did not ask for), `inbox/duplicates/` (you
+   already have it) and `inbox/extracted/` (a zip whose ROM was filed, kept for its other files).
 
 The inbox is a plain folder. Copy files into it yourself, zipped or not, and the next import
 processes whatever is there. A zip is matched by the ROM inside it and the ROM is extracted, so you

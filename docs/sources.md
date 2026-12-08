@@ -17,12 +17,14 @@ the browser, into an inbox, and the next import files it (see
 hashes; otherwise by title, which can pick another region's dump.
 
 romledger identifies itself as `romledger/<version> (+https://github.com/kjiwa/romledger)`, never
-as a browser. If a site refuses it, `fetch` reports the error and stops using that site.
+as a browser. If a site refuses it (HTTP 403, 429 or 5xx) or its game listing cannot be read,
+`fetch` reports the error and stops using that site.
 
 Downloads from every source land in an inbox, and `import` verifies them against the DAT by
 content. The DAT check is the integrity gate; a wrong or corrupt file is filed under
-`<inbox>/unmatched/`, and a valid dump of another release under `<inbox>/unwanted/`. `fetch` does
-not download a file again while the earlier copy sits in either folder.
+`<inbox>/unmatched/`, a valid dump of another release under `<inbox>/unwanted/`, and a game you
+already have under `<inbox>/duplicates/`. `fetch` does not download a file again while the earlier
+copy sits in an inbox or one of these folders.
 
 ## ConsoleRoms
 

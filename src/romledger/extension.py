@@ -76,10 +76,17 @@ def launcher_path(data_dir: Path) -> Path:
     return data_dir / LAUNCHER
 
 
-def launcher_text(python: str, config_file: Path, data_dir: Path | None) -> str:
-    lines = ["#!/bin/sh", f"export ROMLEDGER_CONFIG={shlex.quote(str(config_file))}"]
-    if data_dir is not None:
-        lines.append(f"export ROMLEDGER_DATA={shlex.quote(str(data_dir))}")
+# A browser starts the host with its own environment, which may not find node or the hooks.
+def launcher_text(
+    python: str, config_file: Path, data_dir: Path, search_path: str | None = None
+) -> str:
+    exports = {config.CONFIG_ENV: str(config_file), config.DATA_ENV: str(data_dir)}
+    if search_path:
+        exports["PATH"] = search_path
+    lines = [
+        "#!/bin/sh",
+        *(f"export {name}={shlex.quote(value)}" for name, value in exports.items()),
+    ]
     lines.append(f'exec {shlex.quote(python)} -m romledger.native "$@"')
     return "\n".join(lines) + "\n"
 
@@ -104,15 +111,15 @@ def install(
     data_dir: Path,
     home: Path | None = None,
     python: str = sys.executable,
-    explicit_data: bool = False,
 ) -> list[Browser]:
+    config_file = config.resolve_path(str(config_file))
     present = [browser for browser in browsers(home or Path.home()) if browser.found]
     if not present:
         names = ", ".join(browser.name for browser in browsers(home or Path.home()))
         raise config.ConfigError(f"no supported browser found (looked for {names}).")
     launcher = launcher_path(data_dir)
     launcher.parent.mkdir(parents=True, exist_ok=True)
-    launcher.write_text(launcher_text(python, config_file, data_dir if explicit_data else None))
+    launcher.write_text(launcher_text(python, config_file, data_dir, os.environ.get("PATH")))
     launcher.chmod(0o755)
     for browser in present:
         browser.manifest.parent.mkdir(parents=True, exist_ok=True)

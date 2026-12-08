@@ -45,6 +45,11 @@ Cause: a config from 0.5 still has `dat`, `sources` or `archive_item` under a pl
 the key. romledger picks each platform's DAT, and `fetch` uses every source that carries the
 platform.
 
+## `state database: ...`
+
+Cause: `state.db` in the data directory is locked by another program, damaged, or not writable. Fix:
+try again. If it repeats, delete the file and run `romledger scan`.
+
 ## `<url>: HTTP 404`
 
 Cause: libretro-database has no DAT under that name, which means romledger's table is out of date.
@@ -145,13 +150,12 @@ Cause: `--limit` needs a whole number of at least 1. Fix: pass one, or omit the 
 
 ## `failed <game>: <reason>`
 
-Cause: that game could not be downloaded; `fetch` went on to the next game and exits 1. Fix: read
-the reason, then run `fetch` again; interrupted downloads resume. Reasons:
+Cause: that game could not be downloaded; `fetch` exits 1 and goes on to the next game, unless the
+source refused (HTTP 403, 429 or 5xx, or an unreadable game listing). Fix: read the reason, then run
+`fetch` again; interrupted downloads resume. Reasons:
 
 - `<url>: HTTP N`: the site refused or lost the file. Retry later, or download by hand.
 - `downloaded N bytes, expected M; removed it`: the transfer was cut short. Retry.
-- `md5 does not match the source listing; removed it`: the file was corrupt in transit or changed
-  upstream. Retry; if it repeats, download by hand.
 - `partial file no longer valid; removed it, run fetch again` and `server resumed at the wrong
   offset; removed the partial file`: the server changed the file between attempts. Run `fetch`
   again.
@@ -161,14 +165,15 @@ the reason, then run `fetch` again; interrupted downloads resume. Reasons:
 
 ## `<url>: <what>. The site layout may have changed; ...`
 
-Cause: a page lacks something romledger expects (game rows, a download link, a file list), so the
+Cause: a page lacks something romledger expects (game rows or a download link), so the
 site has changed or is serving an error page. `fetch` stops using that source for the run and
 exits 1. Fix: download by hand, and update romledger or report it.
 
 ## `<url>: not fetched, <host>/robots.txt disallows it for user agent romledger`
 
 Cause: the site's robots.txt forbids that URL, or could not be read. `fetch` skips the source for
-the run and does not count it as a failure. Fix: honor it, and download by hand.
+the run, reports the game as `skipped`, and does not count it as a failure. Fix: honor it, and
+download by hand.
 
 ## `warning: ambiguous: <game> matches N ConsoleRoms rows; skipped`
 
@@ -176,8 +181,8 @@ Cause: several ConsoleRoms rows fit the game's title. Fix: download that game by
 
 ## `warning: skipping <source>: ...`
 
-Cause: the source was blocked or changed (the message after the colon says which; see the entries
-above). The rest of the games use the remaining sources.
+Cause: the source was blocked, refused or changed (the message after the colon says which; see the
+entries above). The rest of the games use the remaining sources.
 
 ## `Proxy password for <user>@<host>:`
 

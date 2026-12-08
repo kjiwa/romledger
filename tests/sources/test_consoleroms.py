@@ -6,7 +6,7 @@ import pytest
 from conftest import FakeThrottle
 from romledger import http
 from romledger.sources import consoleroms
-from romledger.sources.errors import FetchError, SourceBlocked, SourceChanged
+from romledger.sources.errors import FetchError, SourceBlocked, SourceChanged, SourceRefused
 
 LISTING_URL = "https://www.consoleroms.com/roms/atari-7800"
 DOWNLOAD_URL = "https://www.consoleroms.com/roms/atari-7800/pole-position-2/download"
@@ -167,9 +167,7 @@ def test_find_returns_a_candidate_with_the_real_suffix(site: Site, throttle: htt
     assert candidate is not None
     assert candidate.game == "Pole Position 2 (USA)"
     assert candidate.filename == "Pole Position 2 (USA).zip"
-    assert (
-        candidate.url_resolver() == "https://downloads.consoleroms.com/roms/Pole%20Position%202.zip"
-    )
+    assert candidate.url == "https://downloads.consoleroms.com/roms/Pole%20Position%202.zip"
     assert site.requests[-1] == "/roms/atari-7800/pole-position-2/download"
 
 
@@ -222,12 +220,6 @@ def test_changed_download_page_is_source_changed(site: Site, throttle: http.Thro
         site.source(throttle).find("Pole Position 2 (USA)")
 
 
-def test_server_error_is_a_fetch_error(site: Site, throttle: http.Throttle) -> None:
-    site.pages["/roms/atari-7800"] = httpx.Response(503)
-    with pytest.raises(FetchError, match="HTTP 503"):
-        site.source(throttle).find("Joust (USA)")
-
-
 def test_robots_disallow_blocks_the_source(fixtures: Path, throttle: http.Throttle) -> None:
     blocked = Site(fixtures, "User-agent: *\nDisallow: /roms/\n")
     with pytest.raises(SourceBlocked, match=r"https://www\.consoleroms\.com/roms/atari-7800"):
@@ -250,3 +242,34 @@ def test_live_listing_and_download_page() -> None:
         candidate = source.find("Pole Position 2 (USA)")
     assert candidate is not None
     assert candidate.filename == "Pole Position 2 (USA).zip"
+
+
+@pytest.mark.parametrize("status", [403, 404, 429, 503])
+def test_a_failed_listing_page_refuses_the_source(
+    site: Site, throttle: http.Throttle, status: int
+) -> None:
+    site.pages["/roms/atari-7800/page/2"] = httpx.Response(status)
+    with pytest.raises(SourceRefused, match=f"page/2: HTTP {status}"):
+        site.source(throttle).find("Joust (USA)")
+
+
+def test_an_unreachable_listing_refuses_the_source(throttle: http.Throttle) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("boom")
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    source = consoleroms.ConsoleromsSource("atari-7800", client, throttle)
+    with pytest.raises(SourceRefused, match="boom"):
+        source.find("Joust (USA)")
+
+
+@pytest.mark.parametrize(
+    ("status", "refused"), [(403, True), (404, False), (429, True), (500, True)]
+)
+def test_only_a_refusal_on_a_game_page_refuses_the_source(
+    site: Site, throttle: http.Throttle, status: int, refused: bool
+) -> None:
+    site.pages["/roms/atari-7800/pole-position-2/download"] = httpx.Response(status)
+    with pytest.raises(FetchError, match=f"HTTP {status}") as error:
+        site.source(throttle).find("Pole Position 2 (USA)")
+    assert isinstance(error.value, SourceRefused) is refused

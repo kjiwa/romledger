@@ -21,6 +21,12 @@ def home_with(tmp_path: Path, *roots: str, platform: str = "linux") -> Path:
     return home
 
 
+def config_file(tmp_path: Path, name: str = "c.toml") -> Path:
+    path = tmp_path / name
+    path.write_text("")
+    return path
+
+
 @pytest.fixture(autouse=True)
 def linux(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(sys, "platform", "linux")
@@ -67,20 +73,16 @@ def test_windows_is_refused(tmp_path: Path) -> None:
         extension.browsers(tmp_path, "win32")
 
 
-def test_the_launcher_sets_the_config_and_runs_the_host() -> None:
+def test_the_launcher_sets_the_environment_and_runs_the_host() -> None:
     text = extension.launcher_text(
-        "/opt/py thon/bin/python", Path("/home/user/my config.toml"), None
+        "/opt/py thon/bin/python", Path("/home/user/my config.toml"), Path("/data")
     )
     assert text == (
         "#!/bin/sh\n"
         "export ROMLEDGER_CONFIG='/home/user/my config.toml'\n"
+        "export ROMLEDGER_DATA=/data\n"
         "exec '/opt/py thon/bin/python' -m romledger.native \"$@\"\n"
     )
-
-
-def test_the_launcher_keeps_an_explicit_data_directory() -> None:
-    text = extension.launcher_text("python", Path("/c.toml"), Path("/data"))
-    assert "export ROMLEDGER_DATA=/data\n" in text
 
 
 def test_a_chromium_manifest_allows_only_this_extension(tmp_path: Path) -> None:
@@ -105,7 +107,7 @@ def test_a_firefox_manifest_names_the_add_on(tmp_path: Path) -> None:
 def test_install_writes_a_manifest_only_for_browsers_that_exist(tmp_path: Path) -> None:
     home = home_with(tmp_path, "google-chrome", "chromium")
     data = tmp_path / "data"
-    installed = extension.install(Path("/c.toml"), data, home, python="/py")
+    installed = extension.install(config_file(tmp_path), data, home, python="/py")
     assert [browser.name for browser in installed] == ["Chrome", "Chromium"]
     chrome = home / ".config/google-chrome/NativeMessagingHosts" / extension.MANIFEST
     assert json.loads(chrome.read_text())["path"] == str(data / "native-host")
@@ -117,22 +119,22 @@ def test_install_writes_a_manifest_only_for_browsers_that_exist(tmp_path: Path) 
 
 def test_install_without_a_browser_says_what_it_looked_for(tmp_path: Path) -> None:
     with pytest.raises(config.ConfigError, match=r"no supported browser found \(looked for Chrome"):
-        extension.install(Path("/c.toml"), tmp_path / "data", tmp_path / "home")
+        extension.install(config_file(tmp_path), tmp_path / "data", tmp_path / "home")
     assert not (tmp_path / "data" / "native-host").exists()
 
 
 def test_install_twice_replaces_the_files(tmp_path: Path) -> None:
     home = home_with(tmp_path, "chromium")
     data = tmp_path / "data"
-    extension.install(Path("/a.toml"), data, home)
-    extension.install(Path("/b.toml"), data, home)
+    extension.install(config_file(tmp_path, "a.toml"), data, home)
+    extension.install(config_file(tmp_path, "b.toml"), data, home)
     assert "/b.toml" in (data / "native-host").read_text()
 
 
 def test_uninstall_removes_every_manifest_and_the_launcher(tmp_path: Path) -> None:
     home = home_with(tmp_path, "google-chrome", "chromium")
     data = tmp_path / "data"
-    extension.install(Path("/c.toml"), data, home)
+    extension.install(config_file(tmp_path), data, home)
     removed = extension.uninstall(data, home)
     assert [browser.name for browser in removed] == ["Chrome", "Chromium"]
     assert not (data / "native-host").exists()
@@ -142,7 +144,7 @@ def test_uninstall_removes_every_manifest_and_the_launcher(tmp_path: Path) -> No
 def test_status_tells_each_browser_apart(tmp_path: Path) -> None:
     home = home_with(tmp_path, "google-chrome", "chromium")
     data = tmp_path / "data"
-    extension.install(Path("/c.toml"), data, home)
+    extension.install(config_file(tmp_path), data, home)
     (home / ".config/chromium/NativeMessagingHosts" / extension.MANIFEST).unlink()
     states = {
         result.browser.name: result.state
@@ -156,14 +158,14 @@ def test_status_tells_each_browser_apart(tmp_path: Path) -> None:
 def test_status_reports_a_host_that_does_not_answer(tmp_path: Path) -> None:
     home = home_with(tmp_path, "google-chrome")
     data = tmp_path / "data"
-    extension.install(Path("/c.toml"), data, home)
+    extension.install(config_file(tmp_path), data, home)
     result = extension.status(data, home, lambda launcher: "it crashed")[0]
     assert result.state == "broken: it crashed"
 
 
 def test_status_reports_a_manifest_that_points_elsewhere(tmp_path: Path) -> None:
     home = home_with(tmp_path, "google-chrome")
-    extension.install(Path("/c.toml"), tmp_path / "old", home)
+    extension.install(config_file(tmp_path), tmp_path / "old", home)
     result = extension.status(tmp_path / "new", home, lambda launcher: None)[0]
     assert result.state.startswith("stale: it points at ")
     assert result.state.endswith("run romledger extension install")
@@ -244,3 +246,24 @@ def test_ping_rejects_a_reply_that_is_not_a_message(tmp_path: Path, output: str)
     launcher.write_text(f"#!/bin/sh\nprintf '{output}'\n")
     launcher.chmod(0o755)
     assert extension.ping_host(launcher) == "the host answered with something that is not a message"
+
+
+def test_install_needs_the_config_file(tmp_path: Path) -> None:
+    home = home_with(tmp_path, "chromium")
+    with pytest.raises(config.ConfigError, match="config file not found"):
+        extension.install(tmp_path / "nope.toml", tmp_path / "data", home)
+    assert not (tmp_path / "data" / "native-host").exists()
+
+
+def test_install_records_absolute_paths_and_the_search_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home = home_with(tmp_path, "chromium")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("PATH", "/opt/no de/bin:/usr/bin")
+    Path("c.toml").write_text("")
+    extension.install(Path("c.toml"), tmp_path / "data", home, python="/py")
+    lines = (tmp_path / "data" / "native-host").read_text().splitlines()
+    assert f"export ROMLEDGER_CONFIG={Path.cwd() / 'c.toml'}" in lines
+    assert f"export ROMLEDGER_DATA={tmp_path / 'data'}" in lines
+    assert "export PATH='/opt/no de/bin:/usr/bin'" in lines

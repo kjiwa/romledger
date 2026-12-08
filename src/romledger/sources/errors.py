@@ -2,6 +2,11 @@ class FetchError(Exception):
     pass
 
 
+# The site as a whole is not answering, so asking it about the next game is pointless.
+class SourceRefused(FetchError):
+    pass
+
+
 class SourceChanged(Exception):
     def __init__(self, url: str, what: str) -> None:
         self.url = url

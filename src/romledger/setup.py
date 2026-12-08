@@ -22,19 +22,12 @@ CONFIG_HINTS = """\
 """
 
 
-class Interrupted(Exception):
-    pass
-
-
 def read_line(prompt: str) -> str:
     try:
         return input(prompt).strip()
     except EOFError:
         print(file=sys.stderr)
         raise config.ConfigError("cancelled") from None
-    except KeyboardInterrupt:
-        print(file=sys.stderr)
-        raise Interrupted from None
 
 
 def ask_roms() -> str:
@@ -59,10 +52,13 @@ def inbox_paths(roms: Path, extension_inbox: bool) -> list[Path]:
 
 
 def render_config(library: Path, inboxes: list[Path]) -> str:
-    inbox_list = ", ".join(json.dumps(str(inbox)) for inbox in inboxes)
-    return (
-        f"[library]\nroms = {json.dumps(str(library))}\ninboxes = [{inbox_list}]\n\n{CONFIG_HINTS}"
-    )
+    inbox_list = ", ".join(_toml_string(inbox) for inbox in inboxes)
+    return f"[library]\nroms = {_toml_string(library)}\ninboxes = [{inbox_list}]\n\n{CONFIG_HINTS}"
+
+
+# TOML rejects the surrogate pairs JSON writes for characters outside the basic plane.
+def _toml_string(path: Path) -> str:
+    return json.dumps(str(path), ensure_ascii=False)
 
 
 def check_creatable(directory: Path) -> None:

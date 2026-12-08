@@ -1,6 +1,4 @@
-import hashlib
 import os
-from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
@@ -8,7 +6,7 @@ from typing import Protocol
 import httpx
 
 from romledger import http
-from romledger.sources.errors import FetchError
+from romledger.sources.errors import FetchError, SourceRefused
 
 CHUNK = 1 << 16
 PARTIAL = ".part"
@@ -17,10 +15,8 @@ PARTIAL = ".part"
 @dataclass(frozen=True)
 class Candidate:
     game: str
-    url_resolver: Callable[[], str]
+    url: str
     filename: str
-    size: int | None = None
-    md5: str | None = None
 
 
 class Source(Protocol):
@@ -52,7 +48,7 @@ class Site:
         self._throttle.wait(url)
         response = self._client.get(url)
         if response.status_code not in expect:
-            raise FetchError(f"{url}: HTTP {response.status_code}")
+            raise _status_error(url, response.status_code)
         return response
 
     def _load_robots(self) -> http.Robots:
@@ -66,6 +62,11 @@ class Site:
             self._throttle.set_gap(host, seconds)
 
 
+def _status_error(url: str, status: int) -> FetchError:
+    refused = status in (httpx.codes.FORBIDDEN, httpx.codes.TOO_MANY_REQUESTS) or status >= 500
+    return (SourceRefused if refused else FetchError)(f"{url}: HTTP {status}")
+
+
 def fetch_to(
     inbox: Path, candidate: Candidate, client: httpx.Client, throttle: http.Throttle
 ) -> Path:
@@ -73,7 +74,7 @@ def fetch_to(
     final = inbox / name
     part = inbox / f"{name}{PARTIAL}"
     inbox.mkdir(parents=True, exist_ok=True)
-    url = candidate.url_resolver()
+    url = candidate.url
     offset = part.stat().st_size if part.is_file() else 0
     throttle.wait(url)
     headers = {"Accept-Encoding": "identity"}
@@ -81,11 +82,11 @@ def fetch_to(
         headers["Range"] = f"bytes={offset}-"
     with client.stream("GET", url, headers=headers) as response:
         resumed = _check_response(response, url, offset, part)
-        expected = _expected_size(response, offset if resumed else 0, candidate)
+        expected = _expected_size(response, offset if resumed else 0)
         with part.open("ab" if resumed else "wb") as handle:
             for chunk in response.iter_bytes(CHUNK):
                 handle.write(chunk)
-    _verify(part, name, expected, candidate.md5)
+    _verify(part, name, expected)
     os.replace(part, final)
     return final
 
@@ -102,7 +103,7 @@ def _check_response(response: httpx.Response, url: str, offset: int, part: Path)
         part.unlink(missing_ok=True)
         raise FetchError(f"{url}: partial file no longer valid; removed it, run fetch again")
     if status not in (httpx.codes.OK, httpx.codes.PARTIAL_CONTENT):
-        raise FetchError(f"{url}: HTTP {status}")
+        raise _status_error(url, status)
     if status == httpx.codes.PARTIAL_CONTENT:
         if not response.headers.get("Content-Range", "").startswith(f"bytes {offset}-"):
             part.unlink(missing_ok=True)
@@ -111,24 +112,13 @@ def _check_response(response: httpx.Response, url: str, offset: int, part: Path)
     return False
 
 
-def _expected_size(response: httpx.Response, offset: int, candidate: Candidate) -> int | None:
+def _expected_size(response: httpx.Response, offset: int) -> int | None:
     length = response.headers.get("Content-Length", "")
-    return offset + int(length) if length.isdigit() else candidate.size
+    return offset + int(length) if length.isdigit() else None
 
 
-def _verify(part: Path, name: str, expected: int | None, md5: str | None) -> None:
+def _verify(part: Path, name: str, expected: int | None) -> None:
     size = part.stat().st_size
     if expected is not None and size != expected:
         part.unlink()
         raise FetchError(f"{name}: downloaded {size} bytes, expected {expected}; removed it")
-    if md5 is not None and _md5(part) != md5.lower():
-        part.unlink()
-        raise FetchError(f"{name}: md5 does not match the source listing; removed it")
-
-
-def _md5(path: Path) -> str:
-    digest = hashlib.md5(usedforsecurity=False)
-    with path.open("rb") as handle:
-        while chunk := handle.read(CHUNK):
-            digest.update(chunk)
-    return digest.hexdigest()

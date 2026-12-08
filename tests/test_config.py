@@ -442,3 +442,17 @@ def test_unknown_network_key(tmp_path: Path) -> None:
 
 def test_empty_network_table(tmp_path: Path) -> None:
     assert load(write(tmp_path, valid_text(tmp_path) + "\n[network]\n")).network.proxy is None
+
+
+@pytest.mark.parametrize(
+    ("arg", "env"),
+    [
+        ("c.toml", {}),
+        (None, {config.CONFIG_ENV: "c.toml"}),
+    ],
+)
+def test_config_path_is_absolute(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, arg: str | None, env: dict[str, str]
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    assert config.config_path(arg, env) == Path.cwd() / "c.toml"

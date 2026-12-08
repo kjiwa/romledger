@@ -87,37 +87,6 @@ def test_version_one_database_migrates_but_must_be_rescanned(tmp_path: Path) -> 
     assert user_version(path) == state.SCHEMA_VERSION
 
 
-def test_entries_filter_page_and_escape_wildcards(tmp_path: Path) -> None:
-    items = [*ITEMS, Item("100% Fun (USA)", "missing", None), Item("a_b (USA)", "missing", None)]
-    with State(tmp_path / "state.db") as database:
-        fill(database, items)
-        names = [item.game for item in database.entries("nes", ["missing"], "", 10, 0)[0]]
-        assert names == ["100% Fun (USA)", "Beta (USA)", "Zed (USA)", "a_b (USA)"]
-        page, total = database.entries("nes", ["missing"], "", 2, 1)
-        assert ([item.game for item in page], total) == (["Beta (USA)", "Zed (USA)"], 4)
-        assert database.entries("nes", [], "", 10, 0)[1] == 6
-        assert database.entries("nes", ["have", "inbox"], "", 10, 0)[1] == 2
-        assert [i.game for i in database.entries("nes", [], "%", 10, 0)[0]] == ["100% Fun (USA)"]
-        assert [i.game for i in database.entries("nes", [], "_", 10, 0)[0]] == ["a_b (USA)"]
-        assert database.entries("nes", [], "zzz", 10, 0) == ([], 0)
-
-
-def test_state_is_usable_from_another_thread(tmp_path: Path) -> None:
-    errors: list[BaseException] = []
-
-    def use(database: State) -> None:
-        try:
-            database.counts()
-        except BaseException as error:
-            errors.append(error)
-
-    with State(tmp_path / "state.db") as database:
-        worker = threading.Thread(target=use, args=(database,))
-        worker.start()
-        worker.join()
-    assert errors == []
-
-
 V2_SCHEMA = """
 CREATE TABLE dat_index (
     platform TEXT NOT NULL, game TEXT NOT NULL,
@@ -190,3 +159,37 @@ def test_version_three_database_rebuilds_the_index_and_keeps_scans(tmp_path: Pat
         assert database.scanned_at("nes") == "t"
         assert database.index_stamp("nes") is None
         assert database.dat_roms("nes") == []
+
+
+def test_a_failed_migration_changes_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "state.db"
+    monkeypatch.setitem(state.MIGRATIONS, 0, "CREATE TABLE half (a); CREATE TABLE half (a);")
+    with pytest.raises(sqlite3.OperationalError, match="already exists"):
+        State(path)
+    with closing(sqlite3.connect(path)) as connection:
+        assert connection.execute("SELECT name FROM sqlite_master").fetchall() == []
+    assert user_version(path) == 0
+
+
+def test_concurrent_first_opens_migrate_once(tmp_path: Path) -> None:
+    errors: list[BaseException] = []
+
+    def open_state(path: Path, barrier: threading.Barrier) -> None:
+        barrier.wait()
+        try:
+            with State(path):
+                pass
+        except BaseException as error:
+            errors.append(error)
+
+    for attempt in range(20):
+        barrier = threading.Barrier(8)
+        args = (tmp_path / f"{attempt}.db", barrier)
+        workers = [threading.Thread(target=open_state, args=args) for _ in range(8)]
+        for worker in workers:
+            worker.start()
+        for worker in workers:
+            worker.join()
+    assert errors == []

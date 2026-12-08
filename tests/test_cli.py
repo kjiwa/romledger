@@ -26,6 +26,7 @@ from romledger import (
     watch,
 )
 from romledger.sources.base import Candidate
+from romledger.sources.errors import SourceBlocked
 
 
 @pytest.fixture(autouse=True)
@@ -316,8 +317,8 @@ def test_dats_error_exit_code(
         raise dats.DatError("http://x: HTTP 404. Fix it.")
 
     monkeypatch.setattr(dats, "update", fail)
-    assert run(make_config(tmp_path), "dats", "update") == 2
-    assert "romledger: error: http://x: HTTP 404" in capsys.readouterr().err
+    assert run(make_config(tmp_path), "dats", "update", "nes") == 2
+    assert capsys.readouterr().out == "failed nes: http://x: HTTP 404. Fix it.\n"
 
 
 def test_broken_pipe_exits_quietly(
@@ -557,6 +558,7 @@ class FetchHarness:
 
 
 def harness(monkeypatch: pytest.MonkeyPatch, **fields: list[str]) -> FetchHarness:
+    seed(config.data_dir(), "atari7800", [])
     return FetchHarness(monkeypatch, fetch.FetchResult(**fields))  # type: ignore[arg-type]
 
 
@@ -616,11 +618,37 @@ def test_fetch_dry_run_does_not_import(tmp_path: Path, monkeypatch: pytest.Monke
 
 
 def test_fetch_blocked_source_is_not_a_failure(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path,
+    data_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
-    fake = harness(monkeypatch, blocked=["https://c/x: not fetched, robots"])
+    seed(data_dir, "atari7800", [state.Item("A (USA)", "missing", None)])
+
+    class Blocked:
+        name = "consoleroms"
+
+        def find(self, game: str) -> Candidate | None:
+            raise SourceBlocked("https://c/x", "robots")
+
+    monkeypatch.setattr(
+        fetch, "build_sources", lambda platform, names, client, throttle: [Blocked()]
+    )
     assert run(sources_config(tmp_path), "fetch", "atari7800") == 0
-    assert fake.imports == []
+    assert "skipped A (USA): blocked by robots.txt" in capsys.readouterr().out
+
+
+def test_fetch_checks_every_named_scan_before_downloading(
+    tmp_path: Path,
+    data_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    fake = harness(monkeypatch, fetched=["A (USA)"])
+    seed(data_dir, "atari7800", [state.Item("A (USA)", "missing", None)])
+    assert run(make_config(tmp_path), "fetch", "atari7800", "snes") == 2
+    assert fake.calls == []
+    assert "snes has not been scanned" in capsys.readouterr().err
 
 
 def test_fetch_reports_a_failed_import_hook(
@@ -653,7 +681,7 @@ def test_fetch_end_to_end(
         def find(self, game: str) -> Candidate | None:
             if game != "A (USA)":
                 return None
-            return Candidate(game, lambda: "https://dl.example/A.zip", "A (USA).zip", 3)
+            return Candidate(game, "https://dl.example/A.zip", "A (USA).zip")
 
     monkeypatch.setattr(fetch, "build_sources", lambda platform, names, client, throttle: [Stub()])
 
@@ -684,7 +712,13 @@ def test_dats_update_uses_the_configured_proxy(
         return httpx.Client()
 
     monkeypatch.setattr(http, "client", fake_client)
-    monkeypatch.setattr(dats, "update", lambda *args: {})
+    monkeypatch.setattr(
+        dats,
+        "update",
+        lambda data, wanted, client: {
+            slug: dats.Result(data, "v", changed=False) for slug in wanted
+        },
+    )
     path = make_config(tmp_path)
     path.write_text(path.read_text() + '[network]\nproxy = "http://proxy.example:3128"\n')
     assert run(path, "dats", "update") == 0
@@ -846,14 +880,15 @@ def test_extension_install_without_a_browser_is_an_error(
     assert "no supported browser found" in capsys.readouterr().err
 
 
-def test_extension_install_leaves_the_default_data_directory_implicit(
+def test_extension_install_records_an_xdg_data_directory(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     home = make_home(tmp_path, monkeypatch, "chromium")
     monkeypatch.delenv(config.DATA_ENV)
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "xdg"))
     assert run(make_config(tmp_path), "extension", "install") == 0
-    assert "ROMLEDGER_DATA" not in (tmp_path / "xdg" / "romledger" / "native-host").read_text()
+    data = tmp_path / "xdg" / "romledger"
+    assert f"ROMLEDGER_DATA={data}\n" in (data / "native-host").read_text()
     assert (home / ".config/chromium/NativeMessagingHosts" / extension.MANIFEST).is_file()
 
 
@@ -1032,3 +1067,41 @@ def test_extension_states_have_a_color_each() -> None:
         for text in ("ready", "broken: x", "stale: y", "not installed", "not found")
     ] == ["green", "red", "red", "yellow", "dim"]
     assert cli.state_style(0, "ready") is None
+
+
+def test_a_damaged_database_is_an_error_not_a_traceback(
+    tmp_path: Path, data_dir: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    data_dir.mkdir(parents=True, exist_ok=True)
+    (data_dir / "state.db").write_bytes(b"not a database" * 100)
+    assert run(make_config(tmp_path), "status") == 2
+    err = capsys.readouterr().err
+    assert err.startswith("romledger: error: state database: file is not a database.")
+    assert "romledger scan" in err
+
+
+def test_ctrl_c_is_cancelled(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def interrupt(*args: object) -> None:
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(scan, "ensure_dats", interrupt)
+    assert run(make_config(tmp_path), "scan") == 130
+    assert capsys.readouterr().err == "\nromledger: error: cancelled\n"
+
+
+def test_dats_update_reports_each_dat_and_exits_one_when_some_fail(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def update(directory: Path, wanted: dict[str, str], client: object) -> dict[str, dats.Result]:
+        if "nes" in wanted:
+            raise dats.DatError("http://x: HTTP 500.")
+        return {slug: dats.Result(directory, "v1", changed=False) for slug in wanted}
+
+    monkeypatch.setattr(dats, "update", update)
+    assert run(make_config(tmp_path), "dats", "update", "nes", "snes") == 1
+    assert capsys.readouterr().out.splitlines() == [
+        "failed nes: http://x: HTTP 500.",
+        "unchanged snes v1",
+    ]
