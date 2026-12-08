@@ -71,7 +71,7 @@ and `HTTPS_PROXY`, then run the command again.
 
 Cause: `missing X` ran before the first scan. Fix: run `romledger scan X`.
 
-## `igir not found and Node.js 22.22+ (with npx) is required to run it`
+## `igir not found and Node.js 22.22.2+ (with npx) is required to run it`
 
 Cause: neither `igir` nor `npx` is on `PATH`. Fix: install Node.js (see
 [requirements](setup.md#requirements)), or put igir on `PATH`.

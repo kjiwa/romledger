@@ -2,10 +2,7 @@
 # Sourced by gh-cut from the repository root.
 
 release_version() {
-  _release_version_pyproject=$(sed -n '/^version = "\(.*\)"$/{
-    s//\1/p
-    q
-  }' pyproject.toml)
+  _release_version_pyproject=$(sed -n '/^version = "\(.*\)"$/{s//\1/p;q;}' pyproject.toml)
   _release_version_manifest=$(sed -n 's/^  "version": "\(.*\)",$/\1/p' extension/manifest.json)
   _release_version_lock=$(awk -f scripts/release-lock-version.awk uv.lock)
   if [ "$_release_version_pyproject" != "$_release_version_manifest" ] ||

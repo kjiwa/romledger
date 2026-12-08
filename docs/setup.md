@@ -3,7 +3,7 @@
 ## Requirements
 
 - Python 3.11+
-- Node.js 22.22+ with `npx`, or [igir](https://igir.io) on `PATH`. romledger runs
+- Node.js 22.22.2+ with `npx`, or [igir](https://igir.io) on `PATH`. romledger runs
   igir through `npx` when `igir` is not on `PATH`.
 
 ## Config file
