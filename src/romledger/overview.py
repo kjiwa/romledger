@@ -13,7 +13,7 @@ def platform_rows(context: Context, database: state.State) -> list[dict[str, Any
 def _row(
     context: Context, database: state.State, slug: str, counts: state.Counts | None
 ) -> dict[str, Any]:
-    wanted = counts.have + counts.inbox + counts.missing if counts else 0
+    wanted = counts.wanted if counts else 0
     entry = context.platforms.get(slug)
     return {
         "slug": slug,

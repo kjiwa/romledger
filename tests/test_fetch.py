@@ -31,19 +31,20 @@ class FakeSource:
 
 
 def found(game: str, path: str = "/rom") -> Candidate:
-    return Candidate(game, lambda: f"https://dl.example{path}/{game}", f"{game}.zip")
+    return Candidate(game, f"https://dl.example{path}/{game}", f"{game}.zip")
 
 
 class Network:
-    def __init__(self, failing: Sequence[str] = ()) -> None:
+    def __init__(self, failing: Sequence[str] = (), status: int = 404) -> None:
         self.requests: list[str] = []
         self._failing = failing
+        self._status = status
 
     def client(self) -> httpx.Client:
         def handler(request: httpx.Request) -> httpx.Response:
             self.requests.append(request.url.path)
             if any(name in request.url.path for name in self._failing):
-                return httpx.Response(500)
+                return httpx.Response(self._status)
             return httpx.Response(200, content=BODY)
 
         return httpx.Client(transport=httpx.MockTransport(handler))
@@ -134,9 +135,9 @@ def test_a_failed_game_does_not_stop_the_run(
     result = run(inbox, data_dir, [source], Network(failing=["Beta"]))
     assert result.fetched == ["Alpha (USA)", "Gamma (USA)"]
     assert [game for game, _ in result.failed] == ["Beta (USA)"]
-    assert "HTTP 500" in result.failed[0][1]
+    assert "HTTP 404" in result.failed[0][1]
     assert (
-        "failed Beta (USA): https://dl.example/rom/Beta (USA): HTTP 500" in capsys.readouterr().out
+        "failed Beta (USA): https://dl.example/rom/Beta (USA): HTTP 404" in capsys.readouterr().out
     )
     assert not any(path.name.startswith("Beta") for path in inbox.iterdir())
 
@@ -186,7 +187,7 @@ def test_a_set_aside_download_does_not_stop_the_next_source(inbox: Path, data_di
     first = FakeSource("consoleroms", {"Alpha (USA)": found("Alpha (USA)")})
     second = FakeSource(
         "backup",
-        {"Alpha (USA)": Candidate("Alpha (USA)", lambda: "https://ia.example/a", "Alpha.zip")},
+        {"Alpha (USA)": Candidate("Alpha (USA)", "https://ia.example/a", "Alpha.zip")},
     )
     result = run(inbox, data_dir, [first, second])
     assert result.fetched == ["Alpha (USA)"]
@@ -243,10 +244,13 @@ def test_blocked_source_is_skipped(
     blocked = FakeSource("consoleroms", {"Alpha (USA)": SourceBlocked("https://c/x", "robots")})
     result = run(inbox, data_dir, [blocked])
     assert result.blocked == ["https://c/x: not fetched, robots"]
-    assert result.failed == [("Alpha (USA)", "blocked by robots.txt")]
+    assert result.skipped == ["Alpha (USA)"]
+    assert result.failed == []
     assert result.not_found == []
     assert blocked.asked == ["Alpha (USA)"]
-    assert "https://c/x: not fetched, robots" in capsys.readouterr().err
+    captured = capsys.readouterr()
+    assert "https://c/x: not fetched, robots" in captured.err
+    assert "skipped Alpha (USA): blocked by robots.txt" in captured.out
 
 
 def test_dry_run_downloads_nothing(
@@ -363,3 +367,76 @@ def test_build_sources() -> None:
     built = builder(platform, ["consoleroms"], httpx.Client(), http.Throttle())
     assert [type(source) for source in built] == [consoleroms.ConsoleromsSource]
     assert [source.name for source in built] == ["consoleroms"]
+
+
+@pytest.mark.parametrize("status", [403, 500, 503])
+def test_a_failed_download_does_not_drop_the_source(
+    inbox: Path, data_dir: Path, status: int
+) -> None:
+    source = FakeSource("consoleroms", {game: found(game) for game in GAMES})
+    result = run(inbox, data_dir, [source], Network(["Alpha"], status))
+    assert result.fetched == ["Beta (USA)", "Gamma (USA)"]
+    assert [game for game, _ in result.failed] == ["Alpha (USA)"]
+
+
+@pytest.mark.parametrize("status", [429])
+def test_a_refused_download_drops_the_source(
+    inbox: Path, data_dir: Path, capsys: pytest.CaptureFixture[str], status: int
+) -> None:
+    source = FakeSource("consoleroms", {game: found(game) for game in GAMES})
+    result = run(inbox, data_dir, [source], Network(["Alpha"], status))
+    assert source.asked == ["Alpha (USA)"]
+    assert [game for game, _ in result.failed] == ["Alpha (USA)"]
+    assert f"HTTP {status}" in result.failed[0][1]
+    assert "skipping consoleroms" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("dry_run", [False, True])
+def test_a_download_already_in_an_inbox_is_not_fetched_again(
+    inbox: Path, data_dir: Path, capsys: pytest.CaptureFixture[str], dry_run: bool
+) -> None:
+    waiting = inbox / "Alpha (USA).zip"
+    waiting.write_bytes(b"earlier")
+    network = Network()
+    first = FakeSource("consoleroms", {"Alpha (USA)": found("Alpha (USA)")})
+    second = FakeSource("backup", {})
+    result = run(inbox, data_dir, [first, second], network, dry_run=dry_run)
+    assert result.skipped == ["Alpha (USA)"]
+    assert "Alpha (USA)" not in second.asked
+    assert network.requests == []
+    assert waiting.read_bytes() == b"earlier"
+    assert f"skipped Alpha (USA): {waiting} is waiting to be imported" in capsys.readouterr().out
+
+
+NUMBERED = [f"Game {number} (USA)" for number in range(1, 7)]
+
+
+def seed_numbered(data_dir: Path) -> FakeSource:
+    with state.State(data_dir / "state.db") as database:
+        items = [state.Item(game, "missing", None) for game in NUMBERED]
+        database.replace_platform("nes", items, [], "v", "t")
+    return FakeSource("consoleroms", {game: found(game) for game in NUMBERED})
+
+
+def test_three_refused_files_in_a_row_drop_the_source(
+    inbox: Path, data_dir: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    source = seed_numbered(data_dir)
+    result = run(inbox, data_dir, [source], Network(["Game"], 403))
+    assert source.asked == NUMBERED[:3]
+    assert [game for game, _ in result.failed] == NUMBERED[:3]
+    assert "skipping consoleroms: 3 requests in a row were refused" in capsys.readouterr().err
+
+
+def test_a_success_resets_the_refusal_count(inbox: Path, data_dir: Path) -> None:
+    source = seed_numbered(data_dir)
+    refused = ["Game 1", "Game 2", "Game 4", "Game 5"]
+    result = run(inbox, data_dir, [source], Network(refused, 500))
+    assert source.asked == NUMBERED
+    assert result.fetched == ["Game 3 (USA)", "Game 6 (USA)"]
+
+
+def test_missing_files_do_not_count_as_refusals(inbox: Path, data_dir: Path) -> None:
+    source = seed_numbered(data_dir)
+    run(inbox, data_dir, [source], Network(["Game"], 404))
+    assert source.asked == NUMBERED

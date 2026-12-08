@@ -74,10 +74,10 @@ password on a terminal. It never prints the password, and shows proxy URLs as `s
 
 Each platform wants one release per title. romledger groups the DAT's games by title, drops
 the categories you did not `include`, keeps the games whose region and language you listed, and
-prefers the release with the fewest extra tags (such as `Evercade` or `Collection`), then the
-earliest region and language in your lists, then the newest revision. A title is had when any
-wanted release of it is. The categories, by a word in a tag of the game name or of any of its
-ROM names (so `Possible Proto`, `Tech Demo` and `Music Program` count):
+prefers the earliest region in your list, then the earliest language, then the release with the
+fewest extra tags (such as `Evercade` or `Collection`), then the newest revision. A title is had
+when any wanted release of it is. The categories, by a word in a tag of the game name or of any of
+its ROM names (so `Possible Proto`, `Tech Demo` and `Music Program` count):
 
 - `unlicensed`: `Unl`, `Pirate`
 - `aftermarket`: `Aftermarket`, `Homebrew`
@@ -139,7 +139,7 @@ never cut when piped.
 | 0 | Done. |
 | 1 | Something failed but the rest completed: a download, an `after_import` hook, a site layout, or a broken browser host. |
 | 2 | A usage or configuration error. Nothing was changed. |
-| 130 | Interrupted while prompting. |
+| 130 | Interrupted with Ctrl-C. `import --watch` exits 0. |
 
 `romledger` with no command, and `romledger --help`, list the commands and a typical order for
 using them. A mistyped platform suggests the nearest match, and so does a mistyped command on
@@ -162,8 +162,9 @@ romledger dats update [PLATFORM...]
 ```
 
 Downloads the DAT of each platform (all by default) from libretro-database. Prints
-`updated <platform> <version>` or `unchanged <platform> <version>` per DAT. `scan` and `import` download the DATs they
-lack on their own, so run this only to pick up new releases and show them as missing.
+`updated <platform> <version>`, `unchanged <platform> <version>` or `failed <platform>: <reason>`
+per DAT. Exit status is 0, 1 if some DATs failed, or 2 if all did. `scan` and `import` download the
+DATs they lack on their own, so run this only to pick up new releases and show them as missing.
 
 ## scan
 
@@ -215,14 +216,16 @@ name or, by default, every platform that has games and a source that can be fetc
 command line. For each game it asks every such source that carries the platform, in order, and
 takes the first match. `romledger platforms` lists the sources of each platform; see
 [sources.md](sources.md) for what each can do. A download is written
-as `<name>.part`, resumed if it was interrupted, checked against the size the server announced (and
-the checksum, where the source lists one), then renamed. Then it runs `import`, unless
+as `<name>.part`, resumed if it was interrupted, checked against the size the server announced,
+then renamed. Then it runs `import` if it downloaded a file or found one already waiting, unless
 `--no-import`.
 
 Output per game is `fetched <game> (<source>)`, `not found <game>`, `skipped <game>: <path> ...` or
-`failed <game>: <reason>`, then a summary line. A failed game does not stop the others. A game is
-skipped when the file a source would send already sits in `<inbox>/unmatched/`, `unwanted/` or
-`duplicates/` from an earlier import; delete that file to try again.
+`failed <game>: <reason>`, then a summary line. A failed game does not stop the others, unless it
+drops the source (see [sources.md](sources.md)). A game is skipped when the file a source
+would send already sits in an inbox, waiting to be imported, or in `<inbox>/unmatched/`,
+`unwanted/` or `duplicates/` from an earlier import (delete that file to try again), or when
+robots.txt disallows it. Every platform you name must have been scanned before anything downloads.
 
 - `--limit N`: stop after N games in all.
 - `--dry-run`: look games up and print `would fetch <game> (<source>)`; download and import nothing.
@@ -231,7 +234,7 @@ skipped when the file a source would send already sits in `<inbox>/unmatched/`, 
 
 Run `scan` first. Requests are spaced politely: ConsoleRoms at least 1 second apart (more if its
 robots.txt asks). A source whose robots.txt disallows a URL is
-skipped for the run. Exit status is 0, 1 if any game failed or a site's layout changed (or an
+skipped for that platform. Exit status is 0, 1 if any game failed or a site's layout changed (or an
 `after_import` hook failed), or 2 for errors.
 
 ## import
@@ -271,7 +274,8 @@ Keeps running and imports on its own. Every 5 seconds it checks all inboxes, ski
 modification time over the last two checks, it runs an import and prints its output, as `import`
 does. If the import fails or leaves files behind, those files are not retried; add or change a
 file to try again. It reads the config file on every check, so edits and a remounted library take
-effect without a restart. Stop it with Ctrl-C. It cannot be combined with `--dry-run`.
+effect without a restart. It warns about an inbox folder it cannot read. Stop it with Ctrl-C. It
+cannot be combined with `--dry-run`.
 
 ## extension
 
@@ -285,8 +289,9 @@ The browser extension talks to romledger through a small program the browser sta
 there is no server, port or password to set up. `install` writes a launcher into the data
 directory and tells each browser it finds (Chrome, Chromium, Brave, Edge and Firefox) where it
 is, and which extension may use it.
-It records the config file path in effect, so pass `--config` before `install` if yours is not in
-the default place. Run it again after you move the config or reinstall romledger. `uninstall`
+The launcher records the config file, the data directory and your `PATH`, so pass `--config` before
+`install` if your config is not in the default place. The config file must exist. Run `install`
+again after you move any of these, change where Node.js is, or reinstall romledger. `uninstall`
 removes what `install` wrote. `status` lists each browser as `ready`, `not installed`, `not found`,
 `stale` (it points at another launcher) or `broken`, and for a ready one starts the launcher and
 checks that it answers; the exit status is 1 if any is stale or broken.

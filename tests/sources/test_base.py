@@ -1,4 +1,3 @@
-import hashlib
 from pathlib import Path
 
 import httpx
@@ -13,10 +12,8 @@ URL = "https://dl.example/roms/Game.zip"
 BODY = b"0123456789"
 
 
-def candidate(
-    filename: str = "Game (USA).zip", size: int | None = None, md5: str | None = None
-) -> Candidate:
-    return Candidate("Game (USA)", lambda: URL, filename, size, md5)
+def candidate(filename: str = "Game (USA).zip") -> Candidate:
+    return Candidate("Game (USA)", URL, filename)
 
 
 def make_client(handler: httpx.MockTransport) -> httpx.Client:
@@ -100,23 +97,9 @@ def test_fetch_size_mismatch_removes_the_partial(tmp_path: Path) -> None:
     assert list(tmp_path.iterdir()) == []
 
 
-def test_fetch_size_falls_back_to_the_listing(tmp_path: Path) -> None:
+def test_fetch_without_a_length_keeps_what_arrived(tmp_path: Path) -> None:
     response = httpx.Response(200, content=BODY, headers={"Content-Length": "x"})
-    with pytest.raises(FetchError, match="expected 99"):
-        run(tmp_path, serve(response), candidate(size=99))
-    assert list(tmp_path.iterdir()) == []
-
-
-def test_fetch_checks_md5(tmp_path: Path) -> None:
-    md5 = hashlib.md5(BODY, usedforsecurity=False).hexdigest().upper()
-    final = run(tmp_path, serve(httpx.Response(200, content=BODY)), candidate(md5=md5))
-    assert final.read_bytes() == BODY
-
-
-def test_fetch_md5_mismatch_removes_the_file(tmp_path: Path) -> None:
-    with pytest.raises(FetchError, match="md5 does not match"):
-        run(tmp_path, serve(httpx.Response(200, content=BODY)), candidate(md5="0" * 32))
-    assert list(tmp_path.iterdir()) == []
+    assert run(tmp_path, serve(response)).read_bytes() == BODY
 
 
 @pytest.mark.parametrize(

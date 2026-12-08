@@ -1,5 +1,5 @@
 import sqlite3
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 from types import TracebackType
@@ -100,6 +100,10 @@ class Counts:
     unmatched: int
 
     @property
+    def wanted(self) -> int:
+        return self.have + self.inbox + self.missing
+
+    @property
     def has_games(self) -> bool:
         return self.have + self.inbox > 0
 
@@ -133,15 +137,38 @@ ORDER BY g.platform, g.game
 """
 
 
+def describe(error: sqlite3.Error) -> str:
+    return (
+        f"state database: {error}. Try again; if it repeats, delete state.db in the data "
+        "directory and run: romledger scan"
+    )
+
+
 class State:
     def __init__(self, path: Path) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
-        self._db = sqlite3.connect(path, check_same_thread=False)
-        version = self._db.execute("PRAGMA user_version").fetchone()[0]
-        if version in MIGRATIONS:
-            with self._db:
-                self._db.executescript(MIGRATIONS[version])
-                self._db.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+        self._db = sqlite3.connect(path)
+        try:
+            if self._version() in MIGRATIONS:
+                self._migrate()
+        except BaseException:
+            self._db.close()
+            raise
+
+    # executescript commits as it goes, so the statements run one by one inside the transaction.
+    # Another process may migrate while this one waits for the lock.
+    def _migrate(self) -> None:
+        with self._db:
+            self._db.execute("BEGIN IMMEDIATE")
+            version = self._version()
+            if version not in MIGRATIONS:
+                return
+            for statement in filter(str.strip, MIGRATIONS[version].split(";")):
+                self._db.execute(statement)
+            self._db.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+
+    def _version(self) -> int:
+        return int(self._db.execute("PRAGMA user_version").fetchone()[0])
 
     def __enter__(self) -> "State":
         return self
@@ -203,18 +230,6 @@ class State:
         ).fetchone()
         return None if row is None else str(row[0])
 
-    def entries(
-        self, platform: str, states: Sequence[str], query: str, limit: int, offset: int
-    ) -> tuple[list[Item], int]:
-        where, args = self._entry_filter(platform, states, query)
-        total = self._db.execute(f"SELECT COUNT(*) FROM entries WHERE {where}", args)  # noqa: S608
-        rows = self._db.execute(
-            f"SELECT game, state, path FROM entries WHERE {where} "  # noqa: S608
-            "ORDER BY game LIMIT ? OFFSET ?",
-            (*args, limit, offset),
-        )
-        return [Item(*row) for row in rows], int(total.fetchone()[0])
-
     def index_stamp(self, platform: str) -> DatStamp | None:
         row = self._db.execute(
             "SELECT version, size, mtime_ns FROM dat_versions WHERE platform = ?", (platform,)
@@ -265,17 +280,3 @@ class State:
     def _locate(self, where: str, args: tuple[str, ...]) -> list[Located]:
         rows = self._db.execute(LOCATE.format(where=where), args)
         return [Located(row[0], row[1], row[2], row[3], bool(row[4])) for row in rows]
-
-    @staticmethod
-    def _entry_filter(
-        platform: str, states: Sequence[str], query: str
-    ) -> tuple[str, tuple[str, ...]]:
-        where, args = ["platform = ?"], [platform]
-        if states:
-            where.append(f"state IN ({', '.join('?' * len(states))})")
-            args.extend(states)
-        if query:
-            escaped = query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-            where.append("game LIKE ? ESCAPE '\\'")
-            args.append(f"%{escaped}%")
-        return " AND ".join(where), tuple(args)

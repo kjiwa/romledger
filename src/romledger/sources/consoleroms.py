@@ -1,20 +1,25 @@
 import posixpath
 import re
-import sys
 from dataclasses import dataclass
 from html.parser import HTMLParser
 from urllib.parse import quote, unquote, urlsplit, urlunsplit
 
 import httpx
 
-from romledger import http
+from romledger import http, term
+from romledger.sources import SOURCES
 from romledger.sources.base import Candidate, Site
-from romledger.sources.errors import SourceChanged
+from romledger.sources.errors import (
+    FetchError,
+    ListingFailed,
+    SourceChanged,
+    SourceRefused,
+)
 from romledger.titles import normalize
 
 NAME = "consoleroms"
 BASE_URL = "https://www.consoleroms.com"
-HOSTS = ("www.consoleroms.com", "downloads.consoleroms.com")
+HOSTS = SOURCES[NAME].hosts
 MIN_GAP = http.DEFAULT_GAP
 DOWNLOAD_PREFIX = "https://downloads.consoleroms.com/"
 SUFFIXES = (".zip", ".7z")
@@ -99,10 +104,7 @@ def pick(rows: list[Row], game: str) -> Row | None:
     wanted = normalize(game)
     same = [row for row in rows if wanted and normalize(row.title) == wanted]
     if len(same) > 1:
-        print(
-            f"romledger: warning: ambiguous: {game} matches {len(same)} ConsoleRoms rows; skipped",
-            file=sys.stderr,
-        )
+        term.warning(f"ambiguous: {game} matches {len(same)} ConsoleRoms rows; skipped")
     return same[0] if len(same) == 1 else None
 
 
@@ -121,7 +123,7 @@ class ConsoleromsSource:
         url = f"{BASE_URL}/roms/{self._code}/{row.slug}/download"
         link = parse_download_link(self._site.get(url).text, url)
         suffix = posixpath.splitext(urlsplit(link).path)[1].lower()
-        return Candidate(game, lambda: link, f"{game}{suffix}")
+        return Candidate(game, link, f"{game}{suffix}")
 
     def _listing(self) -> list[Row]:
         if self._rows is None:
@@ -134,4 +136,12 @@ class ConsoleromsSource:
     def _page(self, number: int) -> tuple[list[Row], int]:
         suffix = "" if number == 1 else f"/page/{number}"
         url = f"{BASE_URL}/roms/{self._code}{suffix}"
-        return parse_listing(self._site.get(url).text, self._code, url)
+        try:
+            html = self._site.get(url).text
+        except SourceRefused:
+            raise
+        except FetchError as error:
+            raise ListingFailed(str(error)) from error
+        except httpx.HTTPError as error:
+            raise ListingFailed(f"{url}: {str(error) or type(error).__name__}") from error
+        return parse_listing(html, self._code, url)

@@ -11,15 +11,8 @@ from romledger import DOCS_URL, catalog, http, registry
 CONFIG_ENV = "ROMLEDGER_CONFIG"
 DATA_ENV = "ROMLEDGER_DATA"
 
-REGIONS = [
-    *("ARG", "ASI", "AUS", "BEL", "BRA", "CAN", "CHN", "DAN", "EUR", "FRA", "FYN", "GER"),
-    *("GRE", "HK", "HOL", "ITA", "JPN", "KOR", "MEX", "NOR", "NZ", "POR", "RUS", "SPA"),
-    *("SWE", "TAI", "UK", "UNK", "USA", "WORLD"),
-]
-LANGUAGES = [
-    *("DA", "DE", "EL", "EN", "ES", "FI", "FR", "IT"),
-    *("JA", "KO", "NL", "NO", "PT", "RU", "SV", "ZH"),
-]
+REGIONS = sorted(set(catalog.REGION_CODES.values()))
+LANGUAGES = sorted(set(catalog.LANGUAGE_CODES.values()))
 
 WANTED_KEYS = {"regions", "languages", "include"}
 REMOVED_PLATFORM_KEYS = {
@@ -76,12 +69,11 @@ class Config:
 
 def config_path(arg: str | None, env: Mapping[str, str] | None = None) -> Path:
     env = os.environ if env is None else env
-    if arg:
-        return Path(arg).expanduser()
-    if env.get(CONFIG_ENV):
-        return Path(env[CONFIG_ENV]).expanduser()
+    chosen = arg or env.get(CONFIG_ENV)
+    if chosen:
+        return Path(chosen).expanduser().absolute()
     base = env.get("XDG_CONFIG_HOME") or str(Path.home() / ".config")
-    return Path(base) / "romledger" / "config.toml"
+    return (Path(base) / "romledger" / "config.toml").absolute()
 
 
 def resolve_path(arg: str | None, env: Mapping[str, str] | None = None) -> Path:

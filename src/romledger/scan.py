@@ -80,9 +80,13 @@ def ensure_dats(
 
 def missing_games(data_dir: Path, slug: str) -> list[str]:
     with state.State(data_dir / "state.db") as database:
-        if database.scanned_at(slug) is None:
-            raise ConfigError(f"{slug} has not been scanned. {SCAN_HINT}")
+        require_scanned(database, slug)
         return database.missing(slug)
+
+
+def require_scanned(database: state.State, slug: str) -> None:
+    if database.scanned_at(slug) is None:
+        raise ConfigError(f"{slug} has not been scanned. {SCAN_HINT}")
 
 
 def wanted_groups(

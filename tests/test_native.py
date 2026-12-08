@@ -383,3 +383,11 @@ def test_the_default_import_runs_locked_against_the_loaded_config(
 def test_the_extension_connects_to_the_host_the_installer_registers() -> None:
     background = (Path(__file__).parent.parent / "extension" / "background.js").read_text()
     assert f'const HOST = "{native.HOST_NAME}";' in background
+
+
+def test_a_database_error_is_an_error_reply(env: Env) -> None:
+    env.context.data_dir.mkdir()
+    (env.context.data_dir / "state.db").write_bytes(b"not a database" * 100)
+    answer = native.reply(env.host, {"id": 4, "type": "platforms"})
+    assert answer["ok"] is False
+    assert answer["error"].startswith("state database: file is not a database.")

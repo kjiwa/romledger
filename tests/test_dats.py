@@ -62,7 +62,7 @@ def test_http_404_error(tmp_path: Path) -> None:
         dats.update(tmp_path, {"nes": "no-intro/Nope"}, http_client)
     message = str(error.value)
     assert "no-intro/Nope.dat: HTTP 404" in message
-    assert "platforms.<slug>.dat" in message
+    assert "update romledger" in message
     assert not (tmp_path / "dats").exists()
 
 

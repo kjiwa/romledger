@@ -64,8 +64,7 @@ def _download(source: str, client: httpx.Client) -> bytes:
         ) from error
     if response.status_code != 200:
         raise DatError(
-            f"{source}: HTTP {response.status_code}. Check that the dat name exists in "
-            "libretro-database, or fix platforms.<slug>.dat."
+            f"{source}: HTTP {response.status_code}. Retry later; on 404, update romledger."
         )
     return response.content
 

@@ -3,8 +3,11 @@ import dataclasses
 import functools
 import json
 import os
+import sqlite3
 import sys
 from collections.abc import Callable, Sequence
+
+import httpx
 
 from romledger import (
     __version__,
@@ -39,7 +42,7 @@ Typical use:
   romledger fetch           download missing games where a source allows it
 
 Exit status: 0 success; 1 something failed (a download, a hook, a browser host);
-2 a usage or configuration error; 130 cancelled at a prompt.
+2 a usage or configuration error; 130 cancelled with Ctrl-C.
 Docs: https://github.com/kjiwa/romledger/tree/master/docs
 """
 
@@ -196,10 +199,20 @@ def update_dats(args: argparse.Namespace) -> int:
     slugs = selected(context, args.platforms)
     wanted = {slug: context.config.platforms[slug].dat for slug in slugs}
     with http.client(context.config.network.proxy) as client:
-        results = dats.update(context.data_dir, wanted, client)
-    for slug, result in results.items():
-        term.say(f"{'updated' if result.changed else 'unchanged'} {slug} {result.version}")
-    return 0
+        failed = sum(not update_dat(context, slug, dat, client) for slug, dat in wanted.items())
+    if not failed:
+        return 0
+    return 2 if failed == len(wanted) else 1
+
+
+def update_dat(context: Context, slug: str, dat: str, client: httpx.Client) -> bool:
+    try:
+        result = dats.update(context.data_dir, {slug: dat}, client)[slug]
+    except dats.DatError as error:
+        term.say(f"failed {slug}: {error}")
+        return False
+    term.say(f"{'updated' if result.changed else 'unchanged'} {slug} {result.version}")
+    return True
 
 
 def scan_platforms(args: argparse.Namespace) -> int:
@@ -259,7 +272,8 @@ def fetch_games(args: argparse.Namespace) -> int:
     if not slugs:
         print("nothing to fetch: no platform with games has a source; name a platform to try it")
         return 0
-    failed = fetched = 0
+    failed = fetched = waiting = 0
+    health = fetch.SourceHealth()
     with http.client(context.config.network.proxy) as client:
         throttle = http.Throttle()
         for slug in slugs:
@@ -277,11 +291,13 @@ def fetch_games(args: argparse.Namespace) -> int:
                 client,
                 throttle,
                 args.source,
+                health=health,
             )
             failed += len(result.failed)
             fetched += len(result.fetched)
+            waiting += len(result.waiting)
     status = 1 if failed else 0
-    if fetched and not args.dry_run and not args.no_import:
+    if (fetched or waiting) and not args.dry_run and not args.no_import:
         status = max(status, run_import(context, dry_run=False))
     return status
 
@@ -295,6 +311,9 @@ def fetch_targets(context: Context, names: Sequence[str], source: str | None) ->
                     f"no source can fetch {slug}. Download it by hand into an inbox."
                 )
             fetch.select_sources(slug, context.config.platforms[slug], source)
+        with state.State(context.data_dir / "state.db") as database:
+            for slug in slugs:
+                scan.require_scanned(database, slug)
         return slugs
     with state.State(context.data_dir / "state.db") as database:
         counts = database.counts()
@@ -344,9 +363,8 @@ def has_games(counts: state.Counts | None) -> bool:
 def status_row(slug: str, counts: state.Counts | None) -> tuple[str, ...]:
     if counts is None:
         return (slug, *("-" for _ in STATUS_COLUMNS))
-    wanted = counts.have + counts.inbox + counts.missing
-    done = f"{counts.have * 100 // wanted}%" if wanted else "-"
-    values = (wanted, counts.have, counts.inbox, counts.missing, counts.unmatched)
+    done = f"{counts.have * 100 // counts.wanted}%" if counts.wanted else "-"
+    values = (counts.wanted, counts.have, counts.inbox, counts.missing, counts.unmatched)
     return (slug, *(str(value) for value in values), done)
 
 
@@ -362,9 +380,7 @@ def show_missing(args: argparse.Namespace) -> int:
 
 
 def extension_install(args: argparse.Namespace) -> int:
-    path = config.config_path(args.config)
-    data = config.data_dir()
-    connected = extension.install(path, data, explicit_data=bool(os.environ.get(config.DATA_ENV)))
+    connected = extension.install(config.config_path(args.config), config.data_dir())
     for browser in connected:
         term.say(f"connected {browser.name}  {browser.manifest}")
     print("Reload the extension in your browser, then open its options to check the connection.")
@@ -458,9 +474,13 @@ def main(argv: list[str] | None = None) -> int:
     except (config.ConfigError, dats.DatError, igir.ToolError) as error:
         term.error(str(error))
         return 2
-    except setup.Interrupted:
+    except KeyboardInterrupt:
+        print(file=sys.stderr)
         term.error("cancelled")
         return 130
+    except sqlite3.Error as error:
+        term.error(state.describe(error))
+        return 2
     except BrokenPipeError:
         os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
         return 0
