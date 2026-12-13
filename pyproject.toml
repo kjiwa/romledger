@@ -40,7 +40,7 @@ Changelog = "https://github.com/kjiwa/romledger/blob/master/CHANGELOG.md"
 romledger = "romledger.cli:main"
 
 [dependency-groups]
-dev = ["pytest", "pytest-cov", "mypy", "ruff", "playwright==1.64.0"]
+dev = ["pytest", "pytest-cov", "mypy", "ruff", "playwright==1.65.3"]
 
 [tool.hatch.build.targets.sdist]
 exclude = ["/.github", "/docs/images"]
